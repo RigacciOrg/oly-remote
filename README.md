@@ -1,4 +1,4 @@
-# Oly Remote
+# Olympus Remote
 
 **Oly Remote** is a lightweight, native Android app (Kotlin) to control an
 Olympus / OM System camera in **Live View** mode: view the real-time image

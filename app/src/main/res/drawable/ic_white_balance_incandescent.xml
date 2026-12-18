@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from ic_white_balance_incandescent.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+  <group android:translateX="2.18116" android:translateY="2.94203"
+      android:scaleX="0.0181159" android:scaleY="0.0181159">
+    <path android:fillColor="#FF000000" android:pathData="m 500,804 v 196 h 83 V 804 Z M -10,443 v 83 h 210 v -83 z m 894,1 v 83 h 210 V 444 Z M 43,725 85,797 266,692 225,620 Z m 187,217 72,42 105,-182 -72,-42 z m 811,-217 -41,72 -182,-105 42,-72 z M 855,942 783,984 678,802 750,760 Z M 695,261 V 0 H 389 V 261 Q 271,343 271,485 271,597 350.5,676.5 430,756 542,756 655,756 734.5,676.5 814,597 814,485 814,342 695,261 Z M 472,83 h 140 v 141 q -39,-10 -70,-10 -31,0 -70,10 z m 70,590 q -78,0 -133,-55 -55,-55 -55,-133 0,-78 55,-133 55,-55 133,-55 78,0 133,55 55,55 55,133 0,78 -55,133 -55,55 -133,55 z"/>
+  </group>
+</vector>

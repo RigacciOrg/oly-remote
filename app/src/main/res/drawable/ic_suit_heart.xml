@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from ic_suit_heart.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+  <group android:translateX="3.4741" android:translateY="2.0"
+      android:scaleX="0.0159363" android:scaleY="0.0159363">
+    <path android:fillColor="#FF000000" android:pathData="M 537,1255 Q 506,1137 448.5,1033.5 391,930 226,712 105,552 77,509 31,439 10.5,380.5 -10,322 -10,262 -10,151 64,76 138,1 247,1 357,1 438,79 499,137 537,252 570,139 630,80 713,0 822,0 q 108,0 183,74.5 75,74.5 75,177.5 0,90 -44,187.5 Q 992,537 866,695 702,902 627,1035 q -59,105 -90,220 z"/>
+  </group>
+</vector>

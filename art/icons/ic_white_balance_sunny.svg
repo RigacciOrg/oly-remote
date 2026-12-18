@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:ns1="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:ns2="http://www.inkscape.org/namespaces/inkscape" version="1.1" viewBox="0 0 24 24" id="svg1" ns1:docname="tmp_ic_white_balance_sunny.svg" width="24" height="24">
+  <g transform="translate(2.16964,2.67006) scale(0.0169635)"><defs id="defs1" />
+  <ns1:namedview id="namedview1" pagecolor="#ffffff" bordercolor="#666666" borderopacity="1.0" ns2:showpageshadow="2" ns2:pageopacity="0.0" ns2:pagecheckerboard="0" ns2:deskcolor="#d1d1d1" />
+  <path fill="currentColor" d="m 290,550 q 0,120 85,205 85,85 205,85 120,0 205,-85 85,-85 85,-205 0,-120 -85,-205 -85,-85 -205,-85 -120,0 -205,85 -85,85 -85,205 z m 89,0 q 0,-83 59,-142 59,-59 142,-59 83,0 142,59 59,59 59,142 0,83 -59,142 -59,59 -142,59 -83,0 -142,-59 -59,-59 -59,-142 z M 535,0 v 209 h 89 V 0 Z m 0,891 v 209 h 89 V 891 Z M -10,505 v 89 h 224 v -89 z m 955,1 v 89 h 224 V 506 Z M 47,806 91,883 285,771 241,694 Z m 827,-477 44,77 195,-112 -45,-77 z m -628,709 77,45 112,-194 -77,-45 z M 47,293 241,405 285,328 91,216 Z M 246,61 358,255 435,211 323,17 Z M 724,211 801,256 913,62 836,17 Z m 150,561 194,112 45,-77 -195,-112 z m -150,117 112,194 77,-44 -112,-194 z" id="path1" />
+</g></svg>

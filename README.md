@@ -1,4 +1,4 @@
-# Olympus Remote
+# Oly Remote
 
 **Oly Remote** is a lightweight, native Android app (Kotlin) to control an
 Olympus / OM System camera in **Live View** mode: view the real-time image
@@ -10,17 +10,38 @@ It follows the same guidelines as its sibling
 command line**, **Kotlin with as few dependencies as possible**, and **stay
 lightweight**.
 
-> **Status: UI mockup (v0.2).** The Live View screen is fully interactive but
-> driven by a *fake* camera: no network traffic yet. Its option lists are built
-> from the same `<enum>` XML the camera returns over Wi-Fi, through the same
-> label tables the real controller will use. The camera layer (OPC
-> "Communication Protocol for Open Platform Camera") goes in later behind the
-> `CameraController` interface, with no change to the UI.
+> **Status (v0.23).** Live View connects to the camera over Wi-Fi (OPC
+> "Communication Protocol for Open Platform Camera"): it shows the live JPEG
+> stream, fills the widgets from the camera's properties and updates them live
+> from the RTP extension header, the widgets and the takemode button change the
+> camera's settings, and the shutter works (single shot, burst, movie, preview of
+> the last shot), the power zoom, tap-to-focus and tap-to-shot work.
 
 ## Main menu
 
 A column of buttons, as in oly-imageshare: **Live View** · **Check camera
-connection** (placeholder) · **Settings** (placeholder) · **About** · **Quit**.
+connection** · **Settings** · **About** · **Quit**.
+
+**Settings:** *Camera IP address* (default `192.168.0.10`, validated) and *Date
+and time synchronization* (default on: set the camera clock to the phone's when
+entering and leaving Live View). Same implementation as oly-imageshare
+(`androidx.preference`, `Prefs` object, `res/xml/preferences.xml`). The *Debug*
+section has *Enable debug* (default off), *Debug log size* (200/500/1000
+entries, default 200; Share sends the newest 300,000 characters) and *View debug log*. The *Shooting* section has *Burst
+upper limit* (10/20/50/100/200 frames, default 200) and *Self-timer delay*
+(2/6/12/30/60 s, default 6). The *Live View* section
+has *Grid over Live View* and *Grid over preview* (both default on, independent
+of each other): where the rule-of-thirds lines are drawn.
+
+**Check camera connection:** the same screen as oly-imageshare. It runs
+`get_caminfo.cgi` and shows the model and serial numbers, or a classified error
+(timeout, refused, unreachable…) with instructions, plus *Retry* and *Wi-Fi
+Settings* buttons. Unlike imageshare it sends the `OI.Share v2` User-Agent and
+goes over the Wi-Fi network, as Live View does.
+
+**About:** name, version and build (read from the package), tagline, copyright,
+e-mail and project URL (both clickable), licence; third-party credits below a
+separator line.
 
 ## The Live View screen
 
@@ -34,9 +55,14 @@ it, and a row of primary buttons at the bottom.
 | top    | f-stop | `focalvalue`     | text                            |
 | top    | WB     | `wbvalue`        | icon only (list: icon + label)  |
 | bottom | EV     | `expcomp`        | text                            |
-| bottom | Zoom   | `zoominfo`       | `14mm` (slider, 1 mm steps)     |
+| bottom | Zoom   | `zoominfo`       | `14mm`; opens the zoom panel    |
 | bottom | Drive  | `drivemode`      | short label (icons + text)      |
 
+- **WB without an icon** (custom WB "CWB1"…, or a code not in the table, e.g.
+  "999") is drawn with the letter-shaped icons as one icon, at full icon height
+  and scaled down to fit a 48x24 box (two icons wide).
+- **Drive** list: every entry starts with its icon (Single, Sequential High/Low,
+  "⏲C Custom Self-Timer", …).
 - Each button shows its **title** and, under it, the current value. If the camera
   does not expose the property (e.g. `zoominfo` on a manual lens without
   contacts) it shows **`-.-`**. A non-motorized lens that reports its focal
@@ -46,16 +72,335 @@ it, and a row of primary buttons at the bottom.
   **scrolled so the current value is centred**.
 - **Primary row:** a rectangular **Play** button (will show the last photo), the
   **shutter**, and the round **takemode** button, the same size as the shutter.
-  Each tap on takemode cycles through the camera's `takemode` values, showing an
-  icon or letter glyphs (`SCN`, `ART`; unknown values use their first three
-  letters).
-- **Tap-to-focus:** the `ic_touch` button in the frame's corner toggles it. When
-  it's on, the icon turns green, the green AF frame appears and follows your taps.
-  When it's off, the icon is gray and the frame is hidden.
+  It shows the current mode as an icon or letter glyphs (`SCN`, `ART`; unknown
+  values use their first three letters). A tap opens the **takemode list**: one
+  narrow column of the same icons at the button's size, no title, centred above
+  the button, as tall as the space above it allows (it scrolls beyond that) and
+  opened with the current mode centred. TalkBack reads each mode's name.
+- **Tap-to-focus:** the `ic_touch` button in the frame's top-right corner; green
+  when on. A tap on the image sends
+  `exec_takemotion.cgi?com=assignafframe&point=0211x0162`; on
+  `<affocus>ok</affocus>` the green AF frame is drawn where the camera put it
+  (`<afframepoint>` is its top-left corner, `<afframesize>` its size); if the
+  focus fails a red frame shows for 0.75 s. Another tap moves it (a new
+  assignafframe). Turning the button off sends `releaseafframe` (a toast if it
+  doesn't answer 200; the frame goes anyway).
+- **Tap-to-shot:** the `ic_touch_shot` button just below it; green when on. A tap
+  sends `starttake&point=…` and continues like the shutter (preview of the shot);
+  in a continuous drive mode, holding the finger shoots a burst
+  (`starttake&point=…&upperlimit=N`, as the command list nests it) and lifting it
+  sends `stoptake`. Self-timer and live bulb/time/composite are blocked with the
+  shutter's toast. The AF part of the reply is stored for the preview (later).
+- **Coordinates:** taps are normalized to the image and scaled to `lvqty`
+  (e.g. 640×480), as four-digit numbers. Only taps inside `touchactiveframe`
+  (desclist, e.g. `0096-0072_0448x0336`) count; while a touch mode is on it is
+  drawn as a faint dashed outline.
+- **When available:** the two are alternatives (turning one on turns the other
+  off, releasing the AF point). Both are disabled until the stream's
+  focusinfo reports an AF mode (S-AF, C-AF); MF, a takemode that disallows them
+  (movie), or a camera without the command dims them and switches them off
+  (`releaseafframe` if a point is assigned), and they stay off when allowed
+  again. Leaving Live View also releases an assigned point. Both are hidden over
+  a preview and during a burst; the AF point is assumed to survive the preview.
+- **Rule-of-thirds grid:** faint lines over the image (Settings, *Grid over Live
+  View*); over a preview they follow *Grid over preview*; during a burst they are
+  not drawn.
 
-Mockup values: ISO `Auto`, Speed `125`, f-stop `8.0` (list limited to 2.8–22,
-as the lens bounds from the stream would do), WB `0` (Auto WB), EV `0.0`, Zoom
-14–42 mm at `14mm`, Drive `normal`, takemode `P`.
+Widget states come from the camera's property list: `<attribute>get</attribute>`
+(or no `set_camprop` command for it) greys the widget but still shows the value;
+a property the camera doesn't report shows `-.-`. Tap-to-focus and takemode are disabled if the camera
+lacks their commands. A property whose `<enum>` holds a single value (e.g.
+`expcomp` in M mode: `0.0`) shows that value, greyed out like a read-only one.
+Every inactive widget uses one grey, the same as the titles.
+
+**Per takemode** (`camera/TakeModeRules.kt`, a table laid out like the one below)
+some controls are inactive: they show their value in grey and do not open. The
+table can only switch a control off; an unknown takemode leaves all active; zoom
+is not in it. It follows the takemode on the button.
+
+|                | P   | A   | S   | M   | iAuto | ART | Scene2 |
+|----------------|-----|-----|-----|-----|-------|-----|--------|
+| focalvalue     | no  | yes | no  | yes | no    | no  | no     |
+| isospeedvalue  | yes | yes | yes | yes | no    | yes | no     |
+| shutspeedvalue | no  | no  | yes | yes | no    | no  | no     |
+| wbvalue        | yes | yes | yes | yes | no    | yes | no     |
+| expcomp        | yes | yes | yes | no  | no    | yes | no     |
+| drivemode      | yes | yes | yes | yes | yes   | yes | yes    |
+| tap-to-focus   | yes | yes | yes | yes | yes   | yes | yes    |
+| tap-to-shot    | yes | yes | yes | yes | yes   | yes | yes    |
+
+**Movie** has its own rules. `exposemovie` (P/A/S/M) is to movies what
+`takemode` is to photos. Switching from a photo mode to `movie` sends
+`set_camprop takemode=movie`, then `set_camprop exposemovie=<the photo mode>`
+(only if the camera can set it and lists that mode; a refusal is retried once,
+then just logged: the camera keeps its default), then the desclist. The
+exposure controls then follow the `exposemovie` the desclist reports:
+
+|                | P   | A   | S   | M   |
+|----------------|-----|-----|-----|-----|
+| isospeedvalue  | no  | no  | no  | yes |
+| focalvalue     | no  | yes | no  | yes |
+| shutspeedvalue | no  | no  | yes | yes |
+| expcomp        | yes | yes | yes | no  |
+
+WB is always active, drive mode and the touch modes never; without a usable
+`exposemovie` only WB is active. The info strip shows the exposure mode after
+the focus mode in movie mode: "C-AF, M".
+
+## Changing settings
+
+The widgets and the takemode button are active **only in Live View**; while
+connecting, shooting, showing a preview or resuming they are greyed out (an
+open list is closed).
+
+| Widget  | Property         | After `set_camprop`          |
+|---------|------------------|------------------------------|
+| ISO     | `isospeedvalue`  | desclist                     |
+| Speed   | `shutspeedvalue` | desclist                     |
+| f-stop  | `focalvalue`     | — (affects nothing else)     |
+| WB      | `wbvalue`        | —                            |
+| EV      | `expcomp`        | —                            |
+| Drive   | `drivemode`      | desclist                     |
+| Mode    | `takemode`       | desclist                     |
+| Zoom    | `ctrlzoom`       | hold-to-zoom panel, below    |
+
+- The new value shows at once, and `POST set_camprop.cgi?com=set&propname=…`
+  goes through the command queue while the stream keeps running. Body and
+  `Content-Type: text/plain;charset=utf-8` are byte-for-byte OI.Share's
+  (CR LF, `5"` sent unescaped).
+- **Failure** = an HTTP status other than 200, or an `<errorcode>` in the reply
+  (the camera answers `520` + `<errorcode>3001</errorcode>`). The command is
+  retried once 0.5 s later; if it fails again a toast says "Could not set … to
+  …", and Live View is restarted (stopliveview + the return sequence), which
+  brings every widget back to the camera's values.
+- The **desclist** updates all widgets, the takemode button and the shutter
+  kind. If it reports a different value than requested, a toast says "…: the
+  camera set X instead of Y", and the widget shows the camera's value.
+- **takemode** is picked from its list like any other widget (picking the
+  current mode just closes the list). Only a confirmed takemode becomes the one
+  sent again on every return to Live View; after a refused change the restart
+  sends the previous one.
+
+## Connecting to the camera
+
+All commands go through one queue, strictly in order; the RTP stream is received
+on its own thread. The User-Agent is `OI.Share v2`. Traffic is bound to the Wi-Fi
+network, so it works with mobile data on.
+
+**Start** (a "Connecting… n/10" message shows on the frame):
+
+1. `get_caminfo.cgi`: model and serial numbers
+2. `get_connectmode.cgi`: anything other than `private`/`OPC` is only logged
+3. `get_commandlist.cgi`: if a mandatory command is missing, a toast names it and
+   the app returns to the menu. Missing optional commands disable their widget.
+4. `switch_cammode.cgi?mode=play`
+5. `set_utctimediff.cgi`: only if enabled in Settings and supported; a failure
+   just shows a toast
+6. `switch_cammode.cgi?mode=rec&lvqty=…`: `0640x0480` if offered, otherwise the
+   largest size below it (or the smallest above)
+7. `get_camprop.cgi?com=desc&propname=desclist`
+8. POST `set_camprop.cgi?com=set&propname=takemode` with the current takemode
+   (`P` if unknown); skipped if unsupported
+9. `get_camprop.cgi?com=desc&propname=desclist` again: this one is complete
+10. `exec_takemisc.cgi?com=startliveview&port=…` on a UDP port chosen by the OS
+    (the socket is open before the command is sent)
+
+**Stop** (Back, or the app goes to the background): `stopliveview`, stop the
+receiver, `mode=play`, `set_utctimediff` (same conditions as above), `mode=play`,
+then back to the menu. If a command fails, the rest are still attempted, and a
+single toast reports what failed.
+
+**Errors:** a failed command, an unexpected reply, or a stream that stops (no
+packets for 3 s; 8 s to start) runs the same commands as recovery, then returns
+to the menu with a toast. Failures before step 4 return to the menu directly,
+since the camera mode hasn't been changed yet. If the camera can't be reached,
+the remaining commands are skipped. If you leave during the start sequence, it
+stops at the next step and the stop sequence follows.
+
+**Stream:** a JPEG frame is the run of packets from the first one (X=1, with the
+extension header) to the marker (M=1). A frame is dropped whole if a packet is
+missing, the timestamp changes early, or the data isn't FFD8…FFD9. Frames are
+decoded on the receiver thread into a pool of three reused bitmaps. The screen
+always shows the newest frame, and frames are skipped if it falls behind.
+
+## Self-timer
+
+The camera can't be triggered over Wi-Fi in its own self-timer drive modes
+(`lowvib-selftimer`, `customselftimer`, …), so the app has its own:
+
+- **At start**, if the desclist reports a self-timer drive mode, the app sets
+  `drivemode` to the first mode in the camera's list that isn't one (`normal`),
+  after the takemode and before the desclist and Live View.
+- **The drive list** leaves out the camera's self-timer modes and adds, at the end
+  as in the camera menu, an entry for each mode containing `normal` (`normal`,
+  `lowvib-normal`, `silent-normal`): the same labels with the self-timer icon in
+  front. Picking one sets that camera mode (no command if already set) and turns
+  the app's self-timer on, for this Live View session only; it goes off if the
+  camera leaves its "normal" modes.
+- **The shutter** shows the self-timer icon. Releasing it starts a countdown (the
+  *Self-timer delay* setting), shown as a large number over the frame. A short
+  beep (1000 Hz, 150 ms) on each of 4, 3, 2, 1; at 0 a higher, longer one
+  (1500 Hz, a fifth above; 600 ms) as the usual `starttake` goes out. The tones are generated
+  (`camera/Beeper.kt`) and follow the notification volume. Tap-to-shot counts down the same way, then
+  `starttake&point`.
+- **During the countdown** only the shutter works, showing a stop square: a press
+  stops the countdown. Widgets, takemode, zoom, the touch buttons and the play
+  button are disabled. Leaving Live View or the app also stops it.
+
+## Power zoom
+
+The Zoom button opens a wide panel above it: **−** · zoom level · **+**.
+
+- **Hold** + to zoom in (`exec_takemisc.cgi?com=ctrlzoom&move=telemove`), −
+  to zoom out (`move=widemove`); **release** sends `move=off` (captured from
+  OI.Share: empty 200 replies, the lens moves until `off`). A short tap nudges.
+  One button at a time; a short vibration confirms the press.
+- `off` is always sent: on release, on a cancelled touch, when a button greys
+  out at the end of the range, when the panel closes, before any other command,
+  and at the end of the session. If it fails it is retried; if it is lost the
+  lens just stops at the end of its range.
+- The level is an indicator only, fed by the stream's `zoominfo`: track
+  wide..tele on a logarithmic scale, the current focal length in whole mm under
+  it (with `×N` while the digital teleconverter is on). − greys out at the wide
+  end, + at the tele end.
+- Usable in Live View (not while recording: the camera answers `ctrlzoom` with
+  HTTP 520 `<errorcode>1004</errorcode>`), with a motorized zoom (zoominfo flag
+  bit 0), a known range, and `ctrlzoom` in the command list; otherwise the Zoom
+  button only shows the focal length.
+- The panel is not modal: a tap outside closes it and also reaches what's
+  under it, so you can zoom and press the shutter straight away.
+
+## Live values (RTP extension header)
+
+Every frame's extension header (`opc/LiveInfo.kt`) is a list of fields: function
+ID (16 bits), length in 32-bit words (16 bits), data; big-endian. Each wanted
+field is compared with the previous frame's bytes and decoded only if it
+changed; the screen thread hears only of changed fields (most frames: none).
+Measured on the JVM: ~90 ns per frame when nothing changes, ~0.5 µs when fields
+change, i.e. negligible next to the JPEG decode, so every frame is decoded (also
+while shooting). Framesize (ID 1) changes every frame and is skipped.
+
+| ID  | Field            | Decoded as                                               |
+|-----|------------------|----------------------------------------------------------|
+| 2   | afframeinfo      | AF result + frame; the last success is stored with its time (for the preview, later) |
+| 5   | maxtakenum       | "Maximum Shots: N" (photo modes)                         |
+| 8   | shutspeedvalue   | min/max/current fractions -> `60"`…`16000`, snapped to the known speeds (10/10 = `1"`) |
+| 9   | focalvalue       | ×10: 35 -> `3.5`, 220 -> `22`; 0 = no lens (`-.-`)       |
+| 10  | expcomp          | signed ×10: -17 -> `-1.7`                                |
+| 11  | wbvalue          | first 32-bit word: the WB code (same as the desclist)    |
+| 12  | isospeedvalue    | value (0xFFFE = `LOW`), Auto flag, extended-ISO warning  |
+| 16  | expphotowarning  | two 16-bit words: exposure, metering                     |
+| 17  | focusinfo        | 0 `S-AF`, 1 `C-AF`, 2 and 7 `MF`                         |
+| 18  | zoominfo         | flags (bit 0 = motorized), wide, current, tele, digital  |
+| 19  | maxmovietime     | first 32-bit word, seconds (ID 106 if 19 is absent)      |
+
+- **Widgets** keep a *setting* (the user's pick or the desclist's value: commands
+  and list centring use it) and the camera's *reading*, which the button and the
+  readout in the frame show, even when the widget is disabled. After a pick the
+  reading is ignored for 0.25 s, so frames still carrying the old value don't
+  make the button flicker. ISO shows e.g. `1250` or `LOW` while `Auto` stays
+  selected, and its title becomes **ISO-A** while ISO is automatic.
+- **Ranges** trim the lists: F-numbers to the lens, speeds to the camera's
+  slowest..fastest, EV to its limits. `livebulb`/`livetime`/`livecomp` are kept
+  (only if the desclist lists them). A setting outside the range is kept, and the
+  list opens on the nearest option. In M mode `expcomp` (desclist `0.0` only)
+  stays read-only and shows the metered value.
+- **Zoom** shows the current focal length (`14mm`), `-.-` when 0.
+- **Info strip**, right under the top widgets (the frame is centred in the
+  space below it; the band follows the system font size): left
+  "Maximum Shots: N", or in movie mode "Maximum Rec. Time: HH:MM:SS" (the red
+  recording timer while recording), with the focus mode under it; right
+  "Exp: ●", yellow-orange for the exposure warning, red when the metering warning
+  is on too, with "ISO: ●" (yellow-orange, extended-ISO warning) under it.
+- **Over the preview** of a shot the readout in the frame and the whole info
+  strip are hidden; they come back with Live View.
+- **Debug log:** with debug on, each changed field is recorded with its raw
+  bytes (at most once a second per field).
+
+Logs use the tag `OlyRemote`: `adb logcat -s OlyRemote` shows every command and
+reply.
+
+## Shutter
+
+The round shutter button has a white border. It is red with the icon of what it
+will do, or blue while a preview is shown. Its mode comes from `takemode` and
+`drivemode`:
+
+| Mode | When | Icon | A press does |
+| --- | --- | --- | --- |
+| Single | otherwise | `ic_mode_photo` | `starttake`, `stopliveview`, `getrecview` → preview |
+| Burst | `drivemode` contains `continuous` | `ic_shooting_sequential` | hold: `starttake&upperlimit=N`; release: `stoptake`, `stopliveview`, `getrecview` → preview |
+| Movie | `takemode` = `movie` (wins over burst) | `ic_mode_video`, `ic_square` while recording | toggles `startmovietake&limitter=-1&liveview=on` / `stopmovietake` |
+| Preview | the last shot is shown | `ic_eye_slash_solid` (blue) | back to Live View |
+
+- **Back to Live View** (after a preview, or after a failed shot): desclist (all
+  widgets but takemode), POST takemode with the app's value, desclist again,
+  `startliveview` on a new port. If the camera reports another takemode, a toast
+  says so and the app adopts it.
+- **During a burst** the frame is black with "Burst shooting" / "Release button
+  to resume Live View" on two lines, centred. Frames are not decoded. Releasing anywhere, or a cancelled
+  gesture, stops the burst; a release before the camera answers still sends
+  `stoptake` right after `starttake`.
+- **While recording** the stream keeps running, and "Rec: MM:SS" in red is shown
+  in the info strip above the frame, in place of "Maximum Rec. Time" (counted on the phone).
+- **Shot failures:** if `starttake` doesn't answer `<take>ok</take>`, or
+  `startmovietake` fails, a toast says so and Live View restarts
+  (`stopliveview` + the return sequence); a failed burst start also sends
+  `stoptake`. If `getrecview` fails or isn't a JPEG: toast, back to Live View.
+- **Retries:** `stopliveview`, `stoptake` and `stopmovietake` are retried 3 more
+  times, 0.5 s apart, whatever the failure. If they still fail, the recovery
+  sequence runs and the app returns to the menu.
+- **Leaving Live View** while recording or during a burst sends `stopmovietake`
+  or `stoptake` before the usual stop sequence.
+- **Timeouts:** `starttake` 2 × exposure + 10 s (from `shutspeedvalue`; unknown =
+  as for 60 s), `stoptake` and `stopmovietake` 60 s, `getrecview` 30 s,
+  `startmovietake` 10 s, other commands 5 s. The stream watchdog is paused while
+  the camera is shooting, saving or exposing.
+- **Not available yet** (dimmed; a tap shows a short toast): the
+  `livebulb`, `livetime` and `livecomp` shutter speeds, until their OI.Share
+  behaviour is captured, and the camera's own self-timer modes if the camera is
+  set to one anyway. Also dimmed if the camera lacks the commands
+  (`stoptake` for burst, `startmovietake`/`stopmovietake` for movie); without
+  `getrecview` there is no preview.
+
+## Debug log
+
+For cameras that don't respond as expected, especially other models: with
+*Enable debug* on, the app keeps the last N exchanges in a ring buffer, and
+*Settings → View debug log* shows them and can share them through the standard
+Android share sheet.
+
+```
+16:04:12.42 → POST set_camprop.cgi?com=set&propname=takemode | <?xml version="1.0"?>\r\n<set>\r\n<value>M</value>\r\n</set>\r\n
+16:04:12.49 ← 200 www/unknown 70ms <?xml version="1.0"?><response><drivemode>normal</drivemode>…(+57)
+16:04:13.02 ✗ exec_takemisc.cgi?com=startliveview&port=50123: SocketTimeoutException Read timed out (5003ms)
+16:04:13.40 · RTP receiver ended: 412 frames, 3 dropped, 0 invalid packets
+```
+
+- **Entries:** `→` request (method, query and POST body, at most 256 chars) ·
+  `←` reply (HTTP code, Content-Type, time taken, body if it's text, at most
+  2048 chars) · `✗` no usable reply (unreachable, timeout) · `·` session event ·
+  `!` warning or error. Time is `HH:MM:SS.cc`. Control characters are shown as
+  `\r` `\n` `\t` `\xNN`, so each entry is one line. A trimmed entry ends with
+  `…(+N)`, N being the characters cut. Whether a body is text is decided from its
+  bytes, not from its Content-Type, because the camera labels XML as
+  `www/unknown`. RTP packets aren't logged one by one (about 600 per second);
+  the stream's start, end and frame/drop counts are logged instead.
+- **Full replies:** caminfo, commandlist and desclist from the last session are
+  kept untrimmed and added at the end. They're what's needed to support a new
+  camera model.
+- **Header:** app version, phone and Android version, camera model, commandlist
+  version, and settings.
+- **Sharing** masks the serial numbers (`<Serial1>***</Serial1>`); they stay
+  visible on screen. Shared text is capped at 300,000 characters, dropping the
+  oldest entries first.
+- **Kept across restarts:** the log is saved to a file when a Live View session
+  ends and when the app crashes (the crash itself is logged). When the in-memory
+  log is empty, the viewer shows that saved copy. *Clear* empties both.
+- **Overhead:** with debug off, about 25 ns per command (one null check). With
+  debug on, about 0.15 ms to record an 8 KB reply on a desktop JVM, a few
+  hundred KB of memory at most, and nothing added to the image stream. No new
+  libraries.
 
 ## Architecture
 
@@ -64,18 +409,39 @@ screens stay on plain Android Views, like oly-imageshare.
 
 ```
 org.rigacci.olyremote
-├── MainActivity, AboutActivity, ConnectionActivity, SettingsActivity   (Views)
+├── MainActivity, AboutActivity, ConnectionActivity                     (Views)
+├── SettingsActivity, SettingsFragment, Prefs                           (AndroidX preference)
 ├── LiveViewActivity                                                    (Compose host)
+├── opc/                         the protocol, plain Kotlin (testable on a desktop JVM)
+│   ├── OpcHttpClient.kt         GET/POST, timeouts, User-Agent, error types
+│   ├── OpcRequests.kt           request strings, set_camprop body, utctime/diff
+│   ├── OpcXml.kt                caminfo, connectmode, desclist, funcidlist parsers
+│   ├── CommandList.kt           get_commandlist tree, mandatory/optional checks, lvqty
+│   ├── Rtp.kt                   RTP header + JPEG frame reassembly
+│   ├── LiveInfo.kt              RTP extension header decoder (changed fields only)
+│   ├── RtpReceiver.kt           UDP thread with watchdog
+│   ├── LiveViewSession.kt       start / stop / recovery sequences, command queue
+│   ├── OpcTrace.kt             hook for the debug log (null when off)
+│   └── OpcLog.kt
 ├── camera/
 │   ├── CameraProperty.kt        CameraProperty (Olympus API names), WidgetState,
 │   │                            LabelPart, PropertyOption, EnumParam | RangeParam
 │   ├── PropertyLabels.kt        <enum> parsing + WB / drivemode / takemode tables
+│   ├── DescMapping.kt           desclist -> widgets (read-only, "-.-", fallbacks)
+│   ├── LiveValues.kt            live readings, range trimming, zoom widget
+│   ├── TakeModeRules.kt         widgets active per takemode
 │   ├── CameraController.kt      interface the UI depends on
-│   └── FakeCameraController.kt  simulated camera replies and stream data
+│   ├── OlympusCameraController.kt  the real camera: session -> Compose state, frames
+│   └── FakeCameraController.kt  simulated camera, for UI work without a camera
+├── debug/
+│   ├── DebugRecorder.kt         ring buffer, escaping, trimming, export (plain Kotlin)
+│   ├── DebugLog.kt              settings, header, saved copy, crash hook
+│   └── DebugLogActivity.kt      viewer with Share / Clear
 └── ui/
     ├── LiveViewScreen.kt            bars, live frame, primary row, drop-down overlay
     ├── ControlChip.kt              one bar button (title + short label / "-.-")
-    ├── CameraParameterSelector.kt  option list (centred on current) | slider
+    ├── CameraParameterSelector.kt  option lists (centred on current), takemode list
+    ├── ZoomPanel.kt                power zoom: hold − / +, level indicator
     ├── LabelView.kt                renders labels: text, icons, glyph strings, [icon]
     └── GlyphMetrics.kt             GENERATED letter-glyph widths (tools/svg2vd.py)
 ```
@@ -85,11 +451,38 @@ org.rigacci.olyremote
 - **Labels are data.** A label is a list of `LabelPart`s (`Text`, `Icon`,
   `Glyphs` for the letter-shaped icons, and `Bracketed` for `[icon]`). Each
   `PropertyOption` has a `shortLabel` for the button and a `fullLabel` for the
-  list. One camera value can produce two entries: `lowvib-selftimer` is offered
-  as 12s and 2s, which share the same `apiValue` but have different keys.
-- **The UI depends only on `CameraController`.** An `OlympusCameraController`
-  (HTTP commands + RTP/UDP Live View stream) can be dropped in later without
-  changing any composable.
+  list. One camera value can produce two entries (the app's self-timer entries
+  share the `apiValue` of their "normal" mode, with a `timer:` key).
+- **The UI depends only on `CameraController`.** `LiveViewActivity` uses
+  `OlympusCameraController`; `FakeCameraController` remains for UI work.
+- **The `opc` package has no Android dependencies** (logging goes through
+  `OpcLog`, and Wi-Fi binding is passed in), so it runs on a desktop JVM.
+  `tools/protocol-tests/run.sh <replies-folder>` checks the parsers against
+  captured camera replies. It also runs the session against a simulated camera
+  (local HTTP server + RTP sender) in nine scenarios: normal start/stop, a lost
+  packet, a stalled stream, a missing mandatory command, HTTP 500 mid-start,
+  leaving during start, sync off, the camera disappearing, and no camera at all.
+  It also tests the debug recorder, both on its own and attached to a session,
+  and the shooting sequences: single shot, a failed take, burst (also released
+  early), `stoptake` retries and failure, movie with a 6 s `stopmovietake`,
+  leaving while recording or bursting, a different takemode after a shot, a bad
+  preview, and actions ignored in the wrong phase. Finally the widget commands:
+  set + desclist, the three without desclist, a refusal then success, two
+  refusals (restart), `<errorcode>` with HTTP 200, a value not applied, takemode
+  kept across a resume, a refused takemode, and a set ignored outside Live View.
+  Then the power zoom: press/release, a lost release (`off` before the next
+  command and at teardown), and zoom ignored during the preview. Then touch:
+  coordinates and `touchactiveframe`, assignafframe (focused / failed, on the
+  captured replies), releaseafframe (and a non-200), the release at teardown,
+  tap-to-shot and the tap-to-shot burst. Then `exposemovie` when switching to
+  movie: sent between takemode and desclist, not sent from a mode it doesn't
+  list, and a refusal that doesn't restart Live View. Then the camera's own
+  self-timer at start: switched to `normal` before Live View, and left alone
+  otherwise.
+  And the takemode tables: photo modes (56 cells) and movie by `exposemovie`
+  (16 cells), plus unknown modes and movie without a usable `exposemovie`.
+  And the RTP extension-header decoder, on headers captured from a real stream
+  (`rtp-extension-samples.txt`) plus edge cases, with its cost per frame.
 
 ## Icons
 
@@ -114,8 +507,7 @@ ignored). The `viewBox` starts at `0 0` and is normally `0 0 24 24`. The
 **height is always 24**; a glyph that is too wide for the square may use a wider
 viewBox instead of being scaled down (`ic_letter_upper_w` is `0 0 30 24`). The
 converter keeps each icon's viewport and records it in `GlyphMetrics.kt`, so all
-letters share the same scale. Only `ic_shutter` (two-colour) is hand-made and
-not generated.
+letters share the same scale. All the UI icons are generated from `art/icons`.
 
 Wide viewBoxes are meant for letter glyphs, which the app draws at their own
 width. A non-square icon used as a plain `Icon` in a square slot is shrunk to
@@ -145,7 +537,7 @@ sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 echo "sdk.dir=$HOME/Android/sdk" > local.properties
 
 ./gradlew clean assembleDebug
-# -> app/build/outputs/apk/debug/oly-remote-0.2-build2-universal-debug.apk
+# -> app/build/outputs/apk/debug/oly-remote-0.7-build7-universal-debug.apk
 
 ./gradlew installDebug
 adb shell am start -n org.rigacci.olyremote/.MainActivity
@@ -157,12 +549,18 @@ bumpBuild`, `bumpVersion` or `bumpMajor` as a separate command before building.
 
 ## Next step
 
-Implement `OlympusCameraController : CameraController` against the OPC protocol:
-`HttpURLConnection` to fetch each property's `<enum>` (passed through
-`PropertyLabels`) and to set values, plus a `DatagramSocket` and RTP/JPEG
-assembler for the stream. The stream provides the frames, `zoominfo` and the
-`focalvalue` bounds.
+- Show the AF result on the preview of the shot (stored from `afframeinfo`).
+- The shutter with Bulb / Live Time / Live Comp, once their OI.Share behaviour
+  is captured.
 
 ## License
 
 GPL-3.0-or-later (same as oly-imageshare).
+
+## Credits
+
+- The "eye slash" icon (`art/icons/ic_eye_slash_solid.svg`, used on the shutter
+  while a preview is shown) is from [Font Awesome Free](https://fontawesome.com)
+  by Fonticons, Inc., licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It was converted to
+  an Android vector drawable. The same note is in the app's About screen.

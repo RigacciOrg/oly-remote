@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:ns1="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:ns2="http://www.inkscape.org/namespaces/inkscape" version="1.1" viewBox="0 0 24 24" id="svg1" ns1:docname="tmp_ic_suit_heart_bracketed.svg" width="24" height="24">
+  <g transform="translate(2.17986,3.00719) scale(0.0179856)"><defs id="defs1" />
+  <ns1:namedview id="namedview1" pagecolor="#ffffff" bordercolor="#666666" borderopacity="1.0" ns2:showpageshadow="2" ns2:pageopacity="0.0" ns2:pagecheckerboard="0" ns2:deskcolor="#d1d1d1" />
+  <path fill="currentColor" d="M -10,1000 V 0 H 202 V 80 H 86 v 841 h 116 v 79 z M 545,835 Q 537,803 525,774 513,745 498,717 482,689 453,646.5 424,604 379,545 347,502 327.5,475 308,448 300,437 q -26,-37 -36,-69 -11,-33 -11,-63 0,-60 40,-99 39,-40 97,-40 61,0 102,41 34,32 53,93 17,-59 50,-92 43,-43 102,-43 58,0 98,40 40,39 40,95 0,46 -23,100 -12,26 -34.5,60 -22.5,34 -56.5,76 -87,109 -128,182 -32,56 -48,117 z m 557,165 H 890 v -79 h 115 V 80 H 890 V 0 h 212 z" id="path1" />
+</g></svg>

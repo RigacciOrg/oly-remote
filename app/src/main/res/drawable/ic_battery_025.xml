@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from ic_battery_025.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+  <group android:translateX="2.08598" android:translateY="8.22528"
+      android:scaleX="0.00859845" android:scaleY="0.00859845">
+    <path android:fillColor="#FF000000" android:pathData="m 1682,753 313,-628 h 194 V 753 Z M 2251,66 H 304 V 815 H 2251 Z M 2316,0 V 878 H 241 V 0 Z M -10,248 H 179 V 628 H -10 Z"/>
+  </group>
+</vector>

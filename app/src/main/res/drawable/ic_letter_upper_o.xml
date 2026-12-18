@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from ic_letter_upper_o.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+  <group android:translateX="2.75198" android:translateY="2.0"
+      android:scaleX="0.0131926" android:scaleY="0.0131926">
+    <path android:fillColor="#FF000000" android:pathData="M -10,767 Q -10,543 57,391 107,279 193.5,190 280,101 383,58 520,0 699,0 q 324,0 518.5,201 194.5,201 194.5,559 0,355 -193,555.5 Q 1026,1516 703,1516 376,1516 183,1316.5 -10,1117 -10,767 Z m 305,-10 q 0,249 115,377.5 115,128.5 292,128.5 177,0 290.5,-127.5 Q 1106,1008 1106,753 1106,501 995.5,377 885,253 702,253 519,253 407,378.5 295,504 295,757 Z"/>
+  </group>
+</vector>

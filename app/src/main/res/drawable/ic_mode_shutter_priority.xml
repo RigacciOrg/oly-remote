@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from ic_mode_shutter_priority.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+  <group android:translateX="4.45556" android:translateY="2.0"
+      android:scaleX="0.0222222" android:scaleY="0.0222222">
+    <path android:fillColor="#FF000000" android:pathData="m 160,615 q 8,59 32,87 43,53 148,53 178,0 178,-113 0,-48 -56,-76 -28,-14 -98,-29 L 274,516 Q 142,487 90,451 4,392 4,266 4,133 104,62 192,0 332,0 470,0 559,70 657,145 661,279 H 490 q -7,-131 -170,-131 -61,0 -101,22 -51,28 -51,84 0,45 41,68 27,15 111,35 l 147,36 q 96,23 146,62 76,60 76,174 0,135 -107,208 -94,63 -235,63 Q 195,900 100,835 -10,760 -10,615 Z"/>
+  </group>
+</vector>

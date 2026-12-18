@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:ns1="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:ns2="http://www.inkscape.org/namespaces/inkscape" version="1.1" viewBox="0 0 24 24" id="svg1" ns1:docname="tmp_ic_letter_8.svg" width="24" height="24">
+  <g transform="translate(5.69826,2) scale(0.0133511)"><defs id="defs1" />
+  <ns1:namedview id="namedview1" pagecolor="#ffffff" bordercolor="#666666" borderopacity="1.0" ns2:showpageshadow="2" ns2:pageopacity="0.0" ns2:pagecheckerboard="0" ns2:deskcolor="#d1d1d1" />
+  <path fill="currentColor" d="M 235,681 Q 126,635 76.5,554.5 27,474 27,378 27,214 141.5,107 256,0 467,0 676,0 791.5,107 907,214 907,378 907,480 854,559.5 801,639 705,681 827,730 890.5,824 954,918 954,1041 954,1244 824.5,1371 695,1498 480,1498 280,1498 147,1393 -10,1269 -10,1053 -10,934 49,834.5 108,735 235,681 Z m 58,-283 q 0,84 47.5,131 47.5,47 126.5,47 80,0 128,-47.5 Q 643,481 643,397 643,318 595.5,270.5 548,223 470,223 q -81,0 -129,48 -48,48 -48,127 z m -26,628 q 0,116 59.5,181 59.5,65 148.5,65 87,0 144,-62.5 Q 676,1147 676,1029 676,926 618,863.5 560,801 471,801 368,801 317.5,872 267,943 267,1026 Z" id="path1" />
+</g></svg>

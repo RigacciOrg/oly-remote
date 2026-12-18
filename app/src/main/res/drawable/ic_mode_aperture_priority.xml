@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from ic_mode_aperture_priority.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+  <group android:translateX="2.74527" android:translateY="2.0"
+      android:scaleX="0.0222469" android:scaleY="0.0222469">
+    <path android:fillColor="#FF000000" android:pathData="M 299,559 H 528 L 415,205 Z M 311,0 H 523 L 842,899 H 638 L 580,714 H 249 L 187,899 H -10 Z"/>
+  </group>
+</vector>

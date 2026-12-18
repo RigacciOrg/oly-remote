@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory app:title="Camera Communication">
+        <EditTextPreference
+            app:key="camera_ip"
+            app:title="Camera IP address"
+            app:defaultValue="192.168.0.10"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreferenceCompat
+            app:key="sync_datetime"
+            app:title="Date and time synchronization"
+            app:summary="Set the camera clock to this device's date and time"
+            app:defaultValue="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Shooting">
+        <ListPreference
+            app:key="burst_upper_limit"
+            app:title="Burst upper limit"
+            app:entries="@array/burst_upper_limit_entries"
+            app:entryValues="@array/burst_upper_limit_values"
+            app:defaultValue="200"
+            app:useSimpleSummaryProvider="true" />
+        <ListPreference
+            app:key="self_timer_delay"
+            app:title="Self-timer delay"
+            app:entries="@array/self_timer_delay_entries"
+            app:entryValues="@array/self_timer_delay_values"
+            app:defaultValue="6"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Live View">
+        <SwitchPreferenceCompat
+            app:key="grid_enabled"
+            app:title="Grid over Live View"
+            app:summary="Show the rule of thirds lines over the live image"
+            app:defaultValue="true" />
+        <SwitchPreferenceCompat
+            app:key="grid_in_preview"
+            app:title="Grid over preview"
+            app:summary="Show the rule of thirds lines over the preview of the last shot"
+            app:defaultValue="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Debug">
+        <SwitchPreferenceCompat
+            app:key="debug_enabled"
+            app:title="Enable debug"
+            app:summary="Record the commands sent to the camera and its replies"
+            app:defaultValue="false" />
+        <ListPreference
+            app:key="debug_log_size"
+            app:title="Debug log size"
+            app:entries="@array/debug_log_size_entries"
+            app:entryValues="@array/debug_log_size_values"
+            app:defaultValue="200"
+            app:useSimpleSummaryProvider="true" />
+        <Preference
+            app:key="debug_view"
+            app:title="View debug log"
+            app:summary="Show, share or clear the recorded exchanges" />
+    </PreferenceCategory>
+
+</PreferenceScreen>

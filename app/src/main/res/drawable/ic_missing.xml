@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from ic_missing.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+  <group android:translateX="2.1845" android:translateY="3.88192"
+      android:scaleX="0.0184502" android:scaleY="0.0184502">
+    <path android:fillColor="#FF000000" android:pathData="m 1004,776 q 3,-7 3,-18 V 122 q 0,-9 -3,-18 L 583,440 Z M 115,814 H 949 L 532,481 Z M 532,399 949,66 H 115 Z M 57,758 q 0,11 3,18 L 481,440 60,104 q -3,9 -3,18 z M 1038,36 q 36,35 36,86 v 636 q 0,52 -36,86 -36,36 -86,36 H 112 Q 62,880 26,844 -10,810 -10,758 V 122 Q -10,71 26,36 62,0 112,0 h 840 q 50,0 86,36 z"/>
+  </group>
+</vector>

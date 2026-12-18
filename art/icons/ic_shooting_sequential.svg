@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:ns1="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:ns2="http://www.inkscape.org/namespaces/inkscape" version="1.1" viewBox="0 0 24 24" id="svg1" ns1:docname="tmp_ic_shooting_sequential.svg" width="24" height="24">
+  <g transform="translate(2.13841,5.07958) scale(0.0138408)"><defs id="defs1" />
+  <ns1:namedview id="namedview1" pagecolor="#ffffff" bordercolor="#666666" borderopacity="1.0" ns2:showpageshadow="2" ns2:pageopacity="0.0" ns2:pagecheckerboard="0" ns2:deskcolor="#d1d1d1" />
+  <path fill="currentColor" d="M 66,0 Q 35,0 12.5,22.5 -10,45 -10,76 v 520 q 0,31 22.5,53.5 Q 35,672 66,672 h 964 q 32,0 54.5,-22.5 Q 1107,627 1107,596 V 76 Q 1107,45 1084.5,22.5 1062,0 1030,0 Z m 956,84 V 588 H 74 V 84 Z m 164,156 V 752 H 231 v 84 h 963 q 32,0 54.5,-22.5 Q 1271,791 1271,760 V 240 Z m 164,164 V 916 H 395 v 84 h 963 q 32,0 54.5,-22.5 Q 1435,955 1435,924 V 404 Z" id="path1" />
+</g></svg>

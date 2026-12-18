@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from ic_shooting_sequential.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+  <group android:translateX="2.13841" android:translateY="5.07958"
+      android:scaleX="0.0138408" android:scaleY="0.0138408">
+    <path android:fillColor="#FF000000" android:pathData="M 66,0 Q 35,0 12.5,22.5 -10,45 -10,76 v 520 q 0,31 22.5,53.5 Q 35,672 66,672 h 964 q 32,0 54.5,-22.5 Q 1107,627 1107,596 V 76 Q 1107,45 1084.5,22.5 1062,0 1030,0 Z m 956,84 V 588 H 74 V 84 Z m 164,156 V 752 H 231 v 84 h 963 q 32,0 54.5,-22.5 Q 1271,791 1271,760 V 240 Z m 164,164 V 916 H 395 v 84 h 963 q 32,0 54.5,-22.5 Q 1435,955 1435,924 V 404 Z"/>
+  </group>
+</vector>

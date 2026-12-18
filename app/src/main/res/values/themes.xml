@@ -1,0 +1,7 @@
+<resources>
+    <!-- AppCompat theme required by PreferenceFragmentCompat.
+         Applied only to SettingsActivity (see the manifest), as in oly-imageshare. -->
+    <style name="Theme.OlyRemote.Settings" parent="Theme.AppCompat.DayNight">
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay</item>
+    </style>
+</resources>

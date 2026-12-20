@@ -1,16 +1,38 @@
 # Oly Remote
 
-**Oly Remote** is a lightweight, native Android app (Kotlin) to control an
-Olympus / OM System camera in **Live View** mode: view the real-time image
-stream, adjust shooting parameters (ISO, shutter speed, aperture, white balance,
-…), set focus and take photos.
+**Android Wi-Fi remote for Olympus / OM SYSTEM cameras**
 
-It follows the same guidelines as its sibling
-[oly-imageshare](https://github.com/RigacciOrg/oly-imageshare): **build from the
-command line**, **Kotlin with as few dependencies as possible**, and **stay
-lightweight**.
+**Oly Remote** turns an Android phone into a remote control for Olympus and
+OM SYSTEM cameras, over the camera's own Wi-Fi:
 
-> **Status (v0.23).** Live View connects to the camera over Wi-Fi (OPC
+- **Live View on the phone:** the camera's real-time image, with the exposure
+  values, the focus mode and the exposure warnings updated live.
+- **Full exposure control:** P, A, S and M modes (and movie), with ISO, shutter
+  speed, aperture, exposure compensation, white balance and drive mode set from
+  the phone; the widgets follow what each mode allows.
+- **Shooting:** single shots, bursts, movies, a self-timer, tap-to-focus,
+  tap-to-shot and the power zoom, with a preview of each shot.
+- **Lightweight:** a small native app in Kotlin, built from the command line,
+  with minimal dependencies.
+- **Open source** (GPL-3.0-or-later), **no ads**, no tracking, no account.
+
+To browse and download the photos on the camera, use the companion app
+[Oly ImageShare](https://github.com/RigacciOrg/oly-imageshare): the Play button
+in Live View opens it.
+
+## Screenshots
+
+<p>
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/010_live_view.png" width="240" alt="Live View screen">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/020_takemode_widget.png" width="240" alt="Takemode widget">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/030_drivemode_widget.png" width="240" alt="Drive mode widget">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/040_zoom_widget.png" width="240" alt="Zoom widget">
+</p>
+
+*From left to right: the complete Live View screen, the takemode widget, the
+drive mode widget and the zoom widget.*
+
+> **Status (v1.0).** Live View connects to the camera over Wi-Fi (OPC
 > "Communication Protocol for Open Platform Camera"): it shows the live JPEG
 > stream, fills the widgets from the camera's properties and updates them live
 > from the RTP extension header, the widgets and the takemode button change the
@@ -19,13 +41,13 @@ lightweight**.
 
 ## Main menu
 
-A column of buttons, as in oly-imageshare: **Live View** · **Check camera
-connection** · **Settings** · **About** · **Quit**.
+A column of buttons: **Live View** · **Check camera connection** ·
+**Settings** · **About** · **Quit**.
 
 **Settings:** *Camera IP address* (default `192.168.0.10`, validated) and *Date
 and time synchronization* (default on: set the camera clock to the phone's when
-entering and leaving Live View). Same implementation as oly-imageshare
-(`androidx.preference`, `Prefs` object, `res/xml/preferences.xml`). The *Debug*
+entering and leaving Live View), stored with `androidx.preference` (`Prefs`
+object, `res/xml/preferences.xml`). The *Debug*
 section has *Enable debug* (default off), *Debug log size* (200/500/1000
 entries, default 200; Share sends the newest 300,000 characters) and *View debug log*. The *Shooting* section has *Burst
 upper limit* (10/20/50/100/200 frames, default 200) and *Self-timer delay*
@@ -33,11 +55,10 @@ upper limit* (10/20/50/100/200 frames, default 200) and *Self-timer delay*
 has *Grid over Live View* and *Grid over preview* (both default on, independent
 of each other): where the rule-of-thirds lines are drawn.
 
-**Check camera connection:** the same screen as oly-imageshare. It runs
-`get_caminfo.cgi` and shows the model and serial numbers, or a classified error
-(timeout, refused, unreachable…) with instructions, plus *Retry* and *Wi-Fi
-Settings* buttons. Unlike imageshare it sends the `OI.Share v2` User-Agent and
-goes over the Wi-Fi network, as Live View does.
+**Check camera connection:** runs `get_caminfo.cgi` and shows the model and
+serial numbers, or a classified error (timeout, refused, unreachable…) with
+instructions, plus *Retry* and *Wi-Fi Settings* buttons. It sends the
+`OI.Share v2` User-Agent and goes over the Wi-Fi network, as Live View does.
 
 **About:** name, version and build (read from the package), tagline, copyright,
 e-mail and project URL (both clickable), licence; third-party credits below a
@@ -70,7 +91,7 @@ it, and a row of primary buttons at the bottom.
 - Tapping a button opens a **drop-down next to it** (down from the top bar, up
   from the bottom bar). The list shows the **full labels** and opens
   **scrolled so the current value is centred**.
-- **Primary row:** a rectangular **Play** button (will show the last photo), the
+- **Primary row:** a rectangular **Play** button (opens oly-imageshare, see below), the
   **shutter**, and the round **takemode** button, the same size as the shutter.
   It shows the current mode as an icon or letter glyphs (`SCN`, `ART`; unknown
   values use their first three letters). A tap opens the **takemode list**: one
@@ -247,6 +268,34 @@ The camera can't be triggered over Wi-Fi in its own self-timer drive modes
   stops the countdown. Widgets, takemode, zoom, the touch buttons and the play
   button are disabled. Leaving Live View or the app also stops it.
 
+## Long exposures
+
+While a single shot with an exposure over 1 s is taken (the camera's live speed
+from the stream, else the setting; e.g. 1.3" and longer), the frozen frame is
+darkened and "Waiting for exposure to complete…" is shown until the preview
+arrives.
+
+## Play button and Back
+
+- **Play** opens [oly-imageshare](https://github.com/RigacciOrg/oly-imageshare)
+  (`org.rigacci.olyshare`) on its main screen, to browse and download the
+  photos. Oly Remote first closes the Live View session (stopliveview, stream;
+  at most 1.5 s), then starts it; oly-imageshare switches the camera to
+  playback itself and back to rec when it closes. Coming back lands on the main
+  menu. Enabled in Live View and over the preview only (not while shooting,
+  recording, resuming or counting down). If oly-imageshare isn't installed (or
+  is disabled) a dialog says so, with a link to its page. The manifest declares
+  only that package in `<queries>` (Android 11+ package visibility).
+- **Back** (also the predictive back gesture):
+
+  | On screen          | Back                                         |
+  |--------------------|----------------------------------------------|
+  | Preview            | closes it (as the blue shutter)              |
+  | Self-timer counting| stops the countdown                          |
+  | Zoom panel open    | closes the panel (other lists close as well) |
+  | Recording a movie  | ignored: toast "Stop recording first"        |
+  | Anything else      | leaves Live View, back to the main menu      |
+
 ## Power zoom
 
 The Zoom button opens a wide panel above it: **−** · zoom level · **+**.
@@ -268,7 +317,8 @@ The Zoom button opens a wide panel above it: **−** · zoom level · **+**.
   bit 0), a known range, and `ctrlzoom` in the command list; otherwise the Zoom
   button only shows the focal length.
 - The panel is not modal: a tap outside closes it and also reaches what's
-  under it, so you can zoom and press the shutter straight away.
+  under it, so you can zoom and press the shutter straight away. A tap on the
+  Zoom button itself just closes it (the button toggles the panel).
 
 ## Live values (RTP extension header)
 
@@ -405,7 +455,7 @@ Android share sheet.
 ## Architecture
 
 Only **`LiveViewActivity` uses Jetpack Compose**; the menu / Settings / About
-screens stay on plain Android Views, like oly-imageshare.
+screens stay on plain Android Views.
 
 ```
 org.rigacci.olyremote
@@ -531,7 +581,7 @@ The Compose compiler is the
 ## Build & run (command line, no Android Studio)
 
 ```bash
-# One-time SDK setup (see oly-imageshare README for the full walkthrough)
+# One-time SDK setup
 export ANDROID_HOME=$HOME/Android/sdk
 sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 echo "sdk.dir=$HOME/Android/sdk" > local.properties
@@ -555,7 +605,15 @@ bumpBuild`, `bumpVersion` or `bumpMajor` as a separate command before building.
 
 ## License
 
-GPL-3.0-or-later (same as oly-imageshare).
+Copyright (C) 2026 Niccolo Rigacci niccolo@rigacci.org
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version (GPL-3.0-or-later). See the
+LICENSE file for details.
+
+Project page: https://github.com/RigacciOrg/oly-remote
 
 ## Credits
 

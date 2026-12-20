@@ -1,6 +1,8 @@
 package org.rigacci.olyremote.ui
 
 import android.os.SystemClock
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -42,6 +44,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -109,10 +112,29 @@ data class GridOptions(val live: Boolean = true, val preview: Boolean = true)
 private data class OpenWidget(val property: CameraProperty, val anchor: Rect, val fromTop: Boolean)
 
 @Composable
-fun LiveViewScreen(controller: CameraController, grid: GridOptions = GridOptions()) {
+fun LiveViewScreen(controller: CameraController, grid: GridOptions = GridOptions(), onPlay: () -> Unit = {}) {
     var open by remember { mutableStateOf<OpenWidget?>(null) }
     /** The takemode list is open: where the round button sits on screen. */
     var takeModeAnchor by remember { mutableStateOf<Rect?>(null) }
+    /** When the zoom panel was last closed by a touch outside it (uptimeMillis). */
+    var zoomClosedAt by remember { mutableLongStateOf(0L) }
+    // Back: closes the zoom panel, stops the self-timer, closes the preview; while
+    // recording it only says to stop first (leaving would cut the movie). Otherwise
+    // (not enabled) back leaves Live View as usual. The lists close on back by themselves.
+    val context = LocalContext.current
+    val zoomOpen = open?.property == CameraProperty.ZOOM_INFO
+    val counting = controller.countdown != null
+    val recording = controller.recordingStartedAt != null
+    val previewShown = controller.previewImage != null
+    BackHandler(enabled = zoomOpen || counting || recording || previewShown) {
+        when {
+            zoomOpen -> { controller.zoomStop(); open = null }
+            counting -> controller.cancelSelfTimer()
+            recording -> Toast.makeText(context, R.string.back_stop_recording, Toast.LENGTH_SHORT).show()
+            previewShown -> controller.closePreview()
+        }
+    }
+
     // Widgets work only in Live View: a list (or the zoom panel) left open when
     // it stops is closed.
     val controlsEnabled = controller.controlsEnabled
@@ -135,8 +157,14 @@ fun LiveViewScreen(controller: CameraController, grid: GridOptions = GridOptions
                 LiveFrame(controller, grid, Modifier.aspectRatio(4f / 3f))
             }
 
-            ControlBar(controller, BOTTOM_BAR) { p, a -> open = OpenWidget(p, a, fromTop = false) }
-            PrimaryControls(controller) { anchor -> takeModeAnchor = anchor }
+            ControlBar(controller, BOTTOM_BAR) { p, a ->
+                // The zoom panel lets touches through: a tap on the Zoom button first
+                // closes it (outside touch), then arrives here. Just closed = toggle off.
+                val justClosed = p == CameraProperty.ZOOM_INFO &&
+                    SystemClock.uptimeMillis() - zoomClosedAt < ZOOM_TOGGLE_MS
+                if (!justClosed) open = OpenWidget(p, a, fromTop = false)
+            }
+            PrimaryControls(controller, onPlay) { anchor -> takeModeAnchor = anchor }
         }
 
         // Overlay: one drop-down, next to whichever button was tapped — downward
@@ -163,7 +191,11 @@ fun LiveViewScreen(controller: CameraController, grid: GridOptions = GridOptions
             val zoom = controller.zoom ?: return@let
             Popup(
                 popupPositionProvider = CenteredAboveProvider(ow.anchor, with(LocalDensity.current) { 8.dp.roundToPx() }),
-                onDismissRequest = { controller.zoomStop(); open = null },
+                onDismissRequest = {
+                    controller.zoomStop()
+                    open = null
+                    zoomClosedAt = SystemClock.uptimeMillis()
+                },
                 properties = PopupProperties(focusable = false),
             ) {
                 Surface(
@@ -232,7 +264,7 @@ private fun ControlBar(
 
 /** Play (review last shot) · shutter · takemode — the prominent row. */
 @Composable
-private fun PrimaryControls(controller: CameraController, onOpenTakeMode: (Rect) -> Unit) {
+private fun PrimaryControls(controller: CameraController, onPlay: () -> Unit, onOpenTakeMode: (Rect) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -241,15 +273,15 @@ private fun PrimaryControls(controller: CameraController, onOpenTakeMode: (Rect)
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        // Play: a rectangle. In the real app it shows the last photo taken.
-        // Dimmed during a self-timer countdown, like every control but the shutter.
-        val playEnabled = controller.countdown == null
+        // Play: a rectangle; opens oly-imageshare (after closing Live View). Only in
+        // Live View and over the preview, not during a self-timer countdown.
+        val playEnabled = controller.playEnabled
         Surface(
             color = BUTTON_COLOR,
             shape = RoundedCornerShape(8.dp),
             modifier = Modifier
                 .size(width = 64.dp, height = 48.dp)
-                .clickable(enabled = playEnabled) { /* mockup: nothing to show yet */ },
+                .clickable(enabled = playEnabled) { onPlay() },
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -417,6 +449,11 @@ private fun LiveFrame(controller: CameraController, grid: GridOptions, modifier:
                 on = controller.shotByTapEnabled,
                 onToggle = controller::toggleShotByTap,
             )
+        }
+
+        // A long exposure (over 1 s): the frozen image darkened under the message.
+        if (controller.waitingExposure) {
+            Box(Modifier.fillMaxSize().background(Color(0x99000000)))
         }
 
         // The self-timer countdown: a large number in the middle of the frame.
@@ -690,6 +727,8 @@ private fun WarningDot(label: String, color: Color) {
 }
 
 private val INFO_TEXT = 13.sp
+/** A Zoom button tap this soon after the panel closed is the closing tap, not a reopen. */
+private const val ZOOM_TOGGLE_MS = 400L
 private val INFO_COLOR = Color(0xFFE0E0E0)
 private val WARNING_YELLOW = Color(0xFFFFD000)
 private val WARNING_RED = Color(0xFFE53935)

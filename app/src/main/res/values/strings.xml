@@ -24,7 +24,12 @@
 
     <!-- Live View content descriptions (for accessibility) -->
     <string name="cd_shutter">Take photo</string>
-    <string name="cd_play">Show last photo</string>
+    <string name="cd_play">Open oly-imageshare</string>
+    <string name="play_missing_title">oly-imageshare not installed</string>
+    <string name="play_missing_message">The Play button opens oly-imageshare to browse and download the photos on the camera, but the app is not installed. See https://github.com/RigacciOrg/oly-imageshare</string>
+    <string name="play_open_page">Open page</string>
+    <string name="play_missing_url">https://github.com/RigacciOrg/oly-imageshare</string>
+    <string name="back_stop_recording">Stop recording first</string>
     <string name="cd_touch_af">Toggle tap-to-focus</string>
     <string name="cd_touch_shot">Toggle tap-to-shot</string>
     <string name="cd_live_frame">Live view image</string>
@@ -42,6 +47,7 @@
     <string name="debug_saved_copy">(Saved copy from the last session)</string>
 
     <!-- Shutter -->
+    <string name="lv_waiting_exposure">Waiting for exposure to complete…</string>
     <string name="lv_remaining_shots">Maximum Shots: %1$d</string>
     <string name="lv_max_rec">Maximum Rec. Time: %1$02d:%2$02d:%3$02d</string>
     <string name="lv_iso_warning">"ISO: "</string>

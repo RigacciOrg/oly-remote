@@ -431,10 +431,57 @@ class OlympusCameraController(
         if (secondsLeft in 1..BEEP_SECONDS) beeper.tick()
     }
 
+    override var waitingExposure: Boolean by mutableStateOf(false)
+        private set
+
+    /**
+     * The exposure of the next shot is longer than [LONG_EXPOSURE_S]: the camera's
+     * live speed if the stream sent one (it chooses it in P and A), else the setting.
+     */
+    private fun longExposure(): Boolean {
+        val speed = readings[CameraProperty.SHUT_SPEED_VALUE]
+            ?: (baseParams.firstOrNull { it.property == CameraProperty.SHUT_SPEED_VALUE } as? EnumParam)?.current?.apiValue
+            ?: return false
+        val seconds = LiveValues.numericValue(CameraProperty.SHUT_SPEED_VALUE, speed) ?: return false
+        return seconds > LONG_EXPOSURE_S
+    }
+
+    override fun cancelSelfTimer() = cancelCountdown()
+
+    override fun closePreview() {
+        if (previewImage != null) session?.exitPreview()
+    }
+
+    // ---- hand-over to another app (Play: oly-imageshare) ---------------------------
+
+    override var playEnabled: Boolean by mutableStateOf(false)
+        private set
+    /** Run once the session is closed (or after [HAND_OVER_TIMEOUT_MS]). */
+    private var afterClose: (() -> Unit)? = null
+    private val afterCloseTimeout = Runnable { runAfterClose() }
+
+    override fun closeAndThen(then: () -> Unit) {
+        if (afterClose != null) return                     // already handing over
+        afterClose = then
+        cancelCountdown()
+        val s = session ?: return runAfterClose()
+        main.postDelayed(afterCloseTimeout, HAND_OVER_TIMEOUT_MS)
+        s.stop()                                           // onClosed -> closed() -> runAfterClose()
+    }
+
+    private fun runAfterClose() {
+        main.removeCallbacks(afterCloseTimeout)
+        val then = afterClose ?: return
+        afterClose = null
+        then()
+    }
+
     /** Widgets, takemode and zoom: only in Live View and not during a countdown. */
     private fun updateControls() {
         val free = phase == LiveViewSession.Phase.LIVE && countdown == null
         if (controlsEnabled != free) controlsEnabled = free
+        val play = (phase == LiveViewSession.Phase.LIVE || phase == LiveViewSession.Phase.PREVIEW) && countdown == null
+        if (playEnabled != play) playEnabled = play
         val tm = free && takeModeSettable
         if (takeModeEnabled != tm) takeModeEnabled = tm
         updateZoomEnabled()
@@ -692,12 +739,16 @@ class OlympusCameraController(
             else -> null
         }
         msg?.let { toast(it) }
+        runAfterClose()                                    // e.g. open oly-imageshare
         onExit()
     }
 
     /** What each session phase means for the screen. Main thread. */
     private fun applyPhase(p: LiveViewSession.Phase) {
         phase = p
+        val waiting = p == LiveViewSession.Phase.SHOOTING && !burstInProgress &&
+            recordingStartedAt == null && longExposure()
+        if (waiting != waitingExposure) waitingExposure = waiting
         if (p != LiveViewSession.Phase.LIVE) cancelCountdown()
         updateControls()
         when (p) {
@@ -708,6 +759,7 @@ class OlympusCameraController(
             LiveViewSession.Phase.SHOOTING -> statusText = when {
                 burstInProgress -> app.getString(R.string.lv_saving_burst)
                 recordingStartedAt != null -> app.getString(R.string.lv_stopping_recording)
+                longExposure() -> app.getString(R.string.lv_waiting_exposure)
                 else -> null
             }
             LiveViewSession.Phase.RECORDING -> {
@@ -837,6 +889,10 @@ class OlympusCameraController(
         private const val TAG = "OlyRemote"
         private const val POOL_SIZE = 3
         private const val UNKNOWN_TAKEMODE = "-"
+        /** Exposures longer than this (seconds) show "Waiting for exposure to complete…". */
+        private const val LONG_EXPOSURE_S = 1.0
+        /** Longest wait for the session to close before handing over to another app. */
+        private const val HAND_OVER_TIMEOUT_MS = 1500L
         /** The self-timer beeps on its last this many seconds. */
         private const val BEEP_SECONDS = 4
         /** A focus failure shows a red frame this long. */

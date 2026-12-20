@@ -70,6 +70,27 @@ interface CameraController {
     val takeModes: List<String>
     val takeMode: String
     /**
+     * A single shot with an exposure over 1 s is being taken: the frame is darkened
+     * and [statusText] says "Waiting for exposure to complete…".
+     */
+    val waitingExposure: Boolean get() = false
+
+    /** The Play button (opens oly-imageshare): in Live View and over the preview, not counting down. */
+    val playEnabled: Boolean get() = true
+
+    /**
+     * Close the Live View session (stopliveview, stream), then run [then] on the
+     * main thread: hands the camera over to another app. At most ~1.5 s wait.
+     */
+    fun closeAndThen(then: () -> Unit) { then() }
+
+    /** Back over the preview: return to Live View, as the blue shutter does. */
+    fun closePreview() {}
+
+    /** Back during the self-timer countdown: stop it, as a second shutter press does. */
+    fun cancelSelfTimer() {}
+
+    /**
      * Seconds left in the app's self-timer countdown, or null. While it runs only
      * the shutter (which stops it) is active.
      */

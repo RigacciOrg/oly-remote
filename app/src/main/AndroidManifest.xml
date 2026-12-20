@@ -6,6 +6,11 @@
          when mobile data is on (that Wi-Fi has no internet access). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Android 11+: lets the Play button find oly-imageshare (and only it). -->
+    <queries>
+        <package android:name="org.rigacci.olyshare" />
+    </queries>
+
     <application
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"

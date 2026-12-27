@@ -24,6 +24,8 @@ class FakeCamera(
     val takeOk: Boolean = true,          // starttake answers <take>ok</take>
     val afFocus: String = "ok",          // assignafframe / starttake&point: <affocus> value
     val releaseAfStatus: Int = 200,      // HTTP status of releaseafframe
+    val bulbProcessMs: Long = 0,         // Live Bulb: stream silent this long after stoptake
+    val bulbFlag: Boolean = true,        // Live Bulb: report mntmediainfo "writing" (ID 3)
     stopTakeFailures: Int = 0,           // reply 500 to this many stoptake requests
     val stopMovieDelayMs: Long = 0,      // stopmovietake replies after this long
     val recViewIsJpeg: Boolean = true,
@@ -35,6 +37,15 @@ class FakeCamera(
     val ignoreSetProp: String? = null,   // set_camprop of this property answers OK but changes nothing
 ) {
     @Volatile var failSetPropLeft = failSetPropTimes
+    /** Live Bulb simulation: exposing, the writing flag, stream paused until. */
+    @Volatile var bulbActive = false
+    @Volatile var writing = false
+    @Volatile var pauseUntil = 0L
+    /** When stoptake ended a bulb, and when the writing flag cleared (ms). */
+    @Volatile var bulbStoppedAt = 0L
+    @Volatile var writingClearedAt = 0L
+    /** When the last stopliveview arrived (ms). */
+    @Volatile var stopLiveViewAt = 0L
     /** Values set through set_camprop (applySets), patched into the desclist. */
     val setValues: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
     val contentTypes: MutableList<String?> = Collections.synchronizedList(ArrayList())
@@ -68,6 +79,19 @@ class FakeCamera(
             if (ex.requestMethod == "POST") {
                 postBodies += ex.requestBody.readBytes()
                 contentTypes += ex.requestHeaders.getFirst("Content-Type")
+            }
+            if (req == "exec_takemisc.cgi?com=stopliveview") stopLiveViewAt = System.currentTimeMillis()
+            if (req.startsWith("exec_takemotion.cgi?com=starttake") && req.contains("exposuremin=")) {
+                bulbActive = true; writing = true
+            }
+            if (req.startsWith("exec_takemotion.cgi?com=stoptake") && bulbActive) {
+                bulbActive = false
+                bulbStoppedAt = System.currentTimeMillis()
+                pauseUntil = bulbStoppedAt + bulbProcessMs   // noise reduction: no frames
+                Thread {
+                    Thread.sleep(bulbProcessMs)
+                    writing = false; writingClearedAt = System.currentTimeMillis()
+                }.apply { isDaemon = true; start() }
             }
             if (req.startsWith("set_camprop.cgi")) {
                 val prop = Regex("propname=(\\w+)").find(req)!!.groupValues[1]
@@ -185,11 +209,14 @@ class FakeCamera(
             Thread.sleep(200)
             while (streaming) {
                 if (ts >= frames && !keepStreaming) break
+                if (System.currentTimeMillis() < pauseUntil) { Thread.sleep(20); continue }
                 val size = 6_000 + rnd.nextInt(20_000)
                 val jpeg = ByteArray(size).also { rnd.nextBytes(it) }
                 jpeg[0] = 0xFF.toByte(); jpeg[1] = 0xD8.toByte(); jpeg[size - 2] = 0xFF.toByte(); jpeg[size - 1] = 0xD9.toByte()
                 // framesize (id 1, len 1) as a sample extension field
-                val ext = byteArrayOf(0, 1, 0, 1, (size shr 24).toByte(), (size shr 16).toByte(), (size shr 8).toByte(), size.toByte())
+                var ext = byteArrayOf(0, 1, 0, 1, (size shr 24).toByte(), (size shr 16).toByte(), (size shr 8).toByte(), size.toByte())
+                // mntmediainfo (id 3): 0x22 while writing (Live Bulb), else 0x02, as captured.
+                if (bulbFlag) ext += byteArrayOf(0, 3, 0, 1, 0, 0, 0, if (writing) 0x22 else 0x02)
                 val chunks = ArrayList<IntRange>()
                 var off = 0
                 var first = true

@@ -146,7 +146,7 @@ lowvib-customselftimer silent-customselftimer</enum>"""
             ),
             EnumParam(
                 CameraProperty.SHUT_SPEED_VALUE, "Shutter speed",
-                textOptions(parseEnum(SHUT_SPEED_VALUE_ENUM)), currentKey = "125",
+                PropertyLabels.shutterOptions(parseEnum(SHUT_SPEED_VALUE_ENUM)), currentKey = "125",
             ),
             EnumParam(
                 CameraProperty.FOCAL_VALUE, "Aperture (f-stop)",

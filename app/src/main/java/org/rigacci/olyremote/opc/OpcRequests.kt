@@ -21,10 +21,12 @@ object OpcRequests {
      * starttake, optionally at a touch [point] ("0399x0366": AF there, then shoot).
      * The command list nests upperlimit under point: starttake&point=…&upperlimit=N.
      */
-    fun startTake(upperLimit: Int? = null, point: String? = null) = buildString {
+    fun startTake(upperLimit: Int? = null, point: String? = null, exposureMin: String? = null) = buildString {
         append("exec_takemotion.cgi?com=starttake")
         if (point != null) append("&point=").append(point)
         if (upperLimit != null) append("&upperlimit=").append(upperLimit)
+        // Live Bulb: the camera's bulb time limit in minutes (desclist bulbtimelimit), as OI.Share.
+        if (exposureMin != null) append("&exposuremin=").append(exposureMin)
     }
     /** Touch AF at [point]; the reply says where the AF frame went (<affocus>, <afframepoint>). */
     fun assignAfFrame(point: String) = "exec_takemotion.cgi?com=assignafframe&point=$point"

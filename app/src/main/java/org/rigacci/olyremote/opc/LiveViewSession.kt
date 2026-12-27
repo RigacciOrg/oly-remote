@@ -40,7 +40,7 @@ class LiveViewSession(
     /** Pause between retries of the stop commands. */
     private val retryDelayMs: Long = 500,
 ) {
-    enum class Phase { IDLE, STARTING, LIVE, SHOOTING, BURST, PREVIEW, RECORDING, RESUMING, STOPPING, RECOVERING, CLOSED }
+    enum class Phase { IDLE, STARTING, LIVE, SHOOTING, BURST, BULB, PREVIEW, RECORDING, RESUMING, STOPPING, RECOVERING, CLOSED }
 
     interface Listener {
         /** Start sequence progress: step [step] of [total] is about to run. */
@@ -175,6 +175,15 @@ class LiveViewSession(
 
     /** Finger up: queued behind startBurst, so an early release still stops the burst. */
     fun stopBurst() = action(Phase.BURST, ::runStopBurst)
+
+    /**
+     * Live Bulb finger down / Live Time first press: starttake&exposuremin=<bulbtimelimit>.
+     * The stream keeps running (about 2 frames/s of the picture building up) until [stopBulb].
+     */
+    fun startBulb() = action(Phase.LIVE, ::runStartBulb)
+
+    /** Live Bulb finger up / Live Time second press: stoptake, wait for the camera to finish, then the preview. */
+    fun stopBulb() = action(Phase.BULB, ::runStopBulb)
 
     fun startMovie() = action(Phase.LIVE, ::runStartMovie)
 
@@ -364,6 +373,55 @@ class LiveViewSession(
         showRecView()
     }
 
+    private fun runStartBulb() {
+        setPhase(Phase.BULB)
+        receiver?.watchdogPaused = true          // 0.5 s between frames, then silence while processing
+        mediaWriting = false
+        writingSeen = false
+        bulbStartedAt = System.currentTimeMillis()
+        val failure = startTake(upperLimit = null, exposureMin = props[BULB_TIME_LIMIT]?.value?.takeIf { it.isNotEmpty() })
+        if (failure != null) {
+            listener.onWarning("Bulb not taken: $failure")
+            retried(OpcRequests.STOP_TAKE, STOP_TAKE_TIMEOUT_MS)   // failing here ends the session
+            restartLiveView()
+        }
+        // Otherwise the exposure runs until stopBulb (finger up).
+    }
+
+    private fun runStopBulb() {
+        setPhase(Phase.SHOOTING)
+        val stoppedAt = System.currentTimeMillis()
+        retried(OpcRequests.STOP_TAKE, STOP_TAKE_TIMEOUT_MS)
+        awaitBulbProcessed(stoppedAt, exposureMs = stoppedAt - bulbStartedAt)
+        showRecView()
+    }
+
+    /**
+     * After stoptake the camera processes the bulb (noise reduction: a dark frame
+     * as long as the exposure) with the stream silent. It is done when the stream's
+     * mntmediainfo "writing" flag clears (captured: ~5 s after a 3.3 s bulb), or,
+     * for a camera without that flag, when frames resume. Bounded by the exposure
+     * time again plus [BULB_PROCESS_MARGIN_MS]; the preview is fetched anyway then.
+     */
+    private fun awaitBulbProcessed(stoppedAt: Long, exposureMs: Long) {
+        val deadline = stoppedAt + exposureMs + BULB_PROCESS_MARGIN_MS
+        while (System.currentTimeMillis() < deadline && !cancelRequested && !closed.get()) {
+            if (writingSeen) {
+                if (!mediaWriting) return
+            } else {
+                val now = System.currentTimeMillis()
+                // No flag: frames came back after the processing silence, or the
+                // stream never went silent at all (no noise reduction).
+                if (framesResumedAfter(stoppedAt)) return
+                if (now > stoppedAt + BULB_NO_FLAG_WAIT_MS && now - lastFrameAt < BULB_SILENCE_MS) return
+            }
+            Thread.sleep(100)
+        }
+        if (System.currentTimeMillis() >= deadline) OpcLog.w("bulb: processing not reported done; fetching the preview")
+    }
+
+    private fun framesResumedAfter(t: Long) = silenceEndedAt > t
+
     private fun runStartMovie() {
         setPhase(Phase.SHOOTING)
         receiver?.watchdogPaused = true
@@ -391,10 +449,10 @@ class LiveViewSession(
     }
 
     /** starttake; null if the camera answered <take>ok</take>, else what went wrong. */
-    private fun startTake(upperLimit: Int?, point: String? = null): String? {
+    private fun startTake(upperLimit: Int?, point: String? = null, exposureMin: String? = null): String? {
         val timeout = OpcRequests.startTakeTimeoutMs(props["shutspeedvalue"]?.value)
         return try {
-            val r = http.get(OpcRequests.startTake(upperLimit, point), timeout).requireOk()
+            val r = http.get(OpcRequests.startTake(upperLimit, point, exposureMin), timeout).requireOk()
             val response = try { parseXml(r.command, r.body, "response") } catch (e: OpcException) { null }
             // A touch shot also reports where it focused (kept for the preview, later).
             if (point != null) response?.let { AfFrame.parseResult(it) }?.let { listener.onShotAf(it) }
@@ -463,6 +521,15 @@ class LiveViewSession(
 
     private var infoErrorLogged = false
 
+    // Live Bulb (written by the receiver thread, read by the command thread).
+    @Volatile private var mediaWriting = false
+    /** The camera reported "writing" during this bulb: wait for it to clear. */
+    @Volatile private var writingSeen = false
+    @Volatile private var lastFrameAt = 0L
+    /** When frames came back after a silence of [BULB_SILENCE_MS]. */
+    @Volatile private var silenceEndedAt = 0L
+    private var bulbStartedAt = 0L
+
     /** A zoom move was sent and its "off" not yet (command thread only). */
     private var zoomMoving = false
     /** assignafframe succeeded and no releaseafframe since (command thread only). */
@@ -482,6 +549,9 @@ class LiveViewSession(
 
     /** Receiver thread: the header is decoded on every frame, the image only in LIVE. */
     private fun onStreamFrame(f: JpegFrame) {
+        val now = System.currentTimeMillis()
+        if (lastFrameAt > 0 && now - lastFrameAt > BULB_SILENCE_MS) silenceEndedAt = now
+        lastFrameAt = now
         if (f.extension.isNotEmpty()) {
             val info = try {
                 infoDecoder.decode(f.extension)
@@ -490,7 +560,10 @@ class LiveViewSession(
                 infoErrorLogged = true                     // once per stream, not 30 times a second
                 null
             }
-            if (info != null) listener.onLiveInfo(info)
+            if (info != null) {
+                info.mediaWriting?.let { w -> mediaWriting = w; if (w) writingSeen = true }
+                listener.onLiveInfo(info)
+            }
         }
         if (!suppressFrames) listener.onFrame(f)
     }
@@ -697,7 +770,7 @@ class LiveViewSession(
             }
             when (before) {
                 Phase.RECORDING -> attempt("stopmovietake") { retried(OpcRequests.STOP_MOVIE, STOP_MOVIE_TIMEOUT_MS) }
-                Phase.BURST -> attempt("stoptake") { retried(OpcRequests.STOP_TAKE, STOP_TAKE_TIMEOUT_MS) }
+                Phase.BURST, Phase.BULB -> attempt("stoptake") { retried(OpcRequests.STOP_TAKE, STOP_TAKE_TIMEOUT_MS) }
                 else -> {}
             }
             attempt("stopliveview") { retried(OpcRequests.STOP_LIVEVIEW) }
@@ -727,6 +800,14 @@ class LiveViewSession(
         const val SET_PROP_RETRIES = 1
         const val MOVIE_TAKEMODE = "movie"
         const val DRIVE_MODE = "drivemode"
+        /** desclist: the camera's bulb time limit in minutes, sent as starttake&exposuremin. */
+        const val BULB_TIME_LIMIT = "bulbtimelimit"
+        /** Bulb processing may take the exposure time again (noise reduction) plus this. */
+        const val BULB_PROCESS_MARGIN_MS = 15_000L
+        /** Without the writing flag, a stream still flowing this long after stoptake means done. */
+        const val BULB_NO_FLAG_WAIT_MS = 3_000L
+        /** A pause in the stream this long counts as silence (Live Bulb frames come every 0.5 s). */
+        const val BULB_SILENCE_MS = 1_500L
         /** Drive modes containing this are the camera's self-timer modes. */
         const val SELF_TIMER = "selftimer"
         /** Movie exposure mode (P/A/S/M): the movie counterpart of takemode. */

@@ -127,7 +127,8 @@ class OlympusCameraController(
     override val tapToFocusAvailable: Boolean
         get() = touchCommandsAvailable && focusIsAf && TakeModeRules.isActive(takeMode, TakeModeRules.TAP_TO_FOCUS, exposeMovie)
     override val tapToShotAvailable: Boolean
-        get() = touchShotAvailable && focusIsAf && TakeModeRules.isActive(takeMode, TakeModeRules.TAP_TO_SHOT, exposeMovie)
+        get() = touchShotAvailable && focusIsAf && !liveExposure &&
+            TakeModeRules.isActive(takeMode, TakeModeRules.TAP_TO_SHOT, exposeMovie)
     override val shotCount: Int = 0
     override var shutter: ShutterState by mutableStateOf(ShutterState(enabled = false))
         private set
@@ -167,6 +168,8 @@ class OlympusCameraController(
     private var focusIsAf: Boolean by mutableStateOf(false)
     /** A green frame is shown: the camera holds a touch AF point to release. */
     private var afAssigned = false
+    /** The last point sent to assignafframe, sent again after a preview. */
+    private var lastAfPoint: String? = null
     /** The last tap sent to assignafframe, for a red frame if the reply has no position. */
     private var lastAfTap: LvRect? = null
     /** Finger down on the image in a continuous drive mode (tap-to-shot burst). */
@@ -216,6 +219,7 @@ class OlympusCameraController(
         val (px, py) = AfFrame.toLvPoint(x, y, lvSize, activeFrame) ?: return   // outside: ignored
         val point = AfFrame.formatPoint(px, py)
         if (afByTapEnabled) {
+            lastAfPoint = point
             lastAfTap = LvRect(px - DEFAULT_AF_SIZE / 2, py - DEFAULT_AF_SIZE / 2, DEFAULT_AF_SIZE, DEFAULT_AF_SIZE)
             session?.assignAfFrame(point)
             return
@@ -283,6 +287,10 @@ class OlympusCameraController(
             burstHeld = true
             session?.startBurst()
         }
+        if (s.kind == ShutterKind.BULB && s.enabled && phase == LiveViewSession.Phase.LIVE) {
+            bulbHeld = true                              // exposes until the release
+            session?.startBulb()
+        }
     }
 
     override fun shutterUp(completed: Boolean) {
@@ -291,9 +299,22 @@ class OlympusCameraController(
             session?.stopBurst()
             return
         }
+        if (bulbHeld) {                                  // and a Live Bulb exposure
+            bulbHeld = false
+            stopExposure()
+            return
+        }
         if (!completed) return
         if (countdown != null) { cancelCountdown(); return }   // second press: stop the self-timer
         val s = shutter
+        if (s.kind == ShutterKind.TIME && s.enabled) {    // Live Time: a press starts, the next one stops
+            when (phase) {
+                LiveViewSession.Phase.LIVE -> session?.startBulb()
+                LiveViewSession.Phase.BULB -> stopExposure()
+                else -> {}
+            }
+            return
+        }
         val blocked = shutterBlockedReason
         when {
             s.kind == ShutterKind.PREVIEW -> session?.exitPreview()
@@ -323,6 +344,8 @@ class OlympusCameraController(
             (p == LiveViewSession.Phase.SHOOTING && recordingStartedAt != null)
         val kind = when {
             takeMode == "movie" || recording -> ShutterKind.MOVIE
+            speed == LIVE_BULB -> ShutterKind.BULB
+            speed == LIVE_TIME -> ShutterKind.TIME
             "continuous" in drive -> ShutterKind.BURST
             else -> ShutterKind.SINGLE
         }
@@ -330,14 +353,14 @@ class OlympusCameraController(
         shutterBlockedReason = when {
             kind == ShutterKind.MOVIE -> if (c?.canRecordMovie == false) app.getString(R.string.shutter_no_movie) else null
             "selftimer" in drive -> app.getString(R.string.shutter_selftimer)
-            speed in LIVE_SHUTTER_SPEEDS -> app.getString(R.string.shutter_bulb)
+            speed == LIVE_COMP -> app.getString(R.string.shutter_live_comp)
             kind == ShutterKind.BURST && c?.canBurst == false -> app.getString(R.string.shutter_no_burst)
             else -> null
         }
         val ready = p == LiveViewSession.Phase.LIVE || p == LiveViewSession.Phase.RECORDING ||
-            p == LiveViewSession.Phase.BURST
+            p == LiveViewSession.Phase.BURST || p == LiveViewSession.Phase.BULB
         val new = ShutterState(
-            kind, recording = recording, enabled = ready && shutterBlockedReason == null,
+            kind, recording = recording, exposing = p == LiveViewSession.Phase.BULB, enabled = ready && shutterBlockedReason == null,
             selfTimer = selfTimerOn && kind == ShutterKind.SINGLE,
             countingDown = countdown != null,
         )
@@ -433,6 +456,35 @@ class OlympusCameraController(
 
     override var waitingExposure: Boolean by mutableStateOf(false)
         private set
+    override var bulbStartedAt: Long? by mutableStateOf(null)
+        private set
+    /** Finger down in Live Bulb: the release must send stoptake whatever happens. */
+    private var bulbHeld = false
+    /** After a Live Bulb / Live Time stop, until the preview: "Processing…". */
+    private var bulbProcessing = false
+    /** The speed is livebulb or livetime: tap-to-shot off (as OI.Share), no self-timer. */
+    private var liveExposure: Boolean by mutableStateOf(false)
+    /** desclist bulbtimelimit, minutes: the camera's longest Live Bulb / Live Time. */
+    private var bulbLimitMinutes: Int? = null
+    /** The camera has sent all its screen updates: the picture is frozen, the exposure goes on. */
+    private var displayPaused = false
+
+    /**
+     * At the camera's time limit the app stops the exposure itself (a second
+     * before, as the camera started a moment after the request): "Processing…"
+     * follows as after a press, and nothing waits on a stop that never comes.
+     */
+    private val exposureLimit = Runnable {
+        if (phase != LiveViewSession.Phase.BULB) return@Runnable
+        bulbHeld = false
+        session?.stopBulb()
+        toast(app.getString(R.string.lv_exposure_limit, bulbLimitMinutes ?: 0), Toast.LENGTH_SHORT)
+    }
+
+    private fun stopExposure() {
+        main.removeCallbacks(exposureLimit)
+        session?.stopBulb()
+    }
 
     /**
      * The exposure of the next shot is longer than [LONG_EXPOSURE_S]: the camera's
@@ -516,7 +568,9 @@ class OlympusCameraController(
     private fun applyLiveInfo(info: LiveInfo) {
         var widgets = false
         info.shutSpeed?.let {
-            readings[CameraProperty.SHUT_SPEED_VALUE] = it.current
+            // An unknown live-mode code: no reading, the widget shows the setting.
+            if (it.current != null) readings[CameraProperty.SHUT_SPEED_VALUE] = it.current
+            else readings.remove(CameraProperty.SHUT_SPEED_VALUE)
             val fast = LiveValues.numericValue(CameraProperty.SHUT_SPEED_VALUE, it.fastest)
             val slow = LiveValues.numericValue(CameraProperty.SHUT_SPEED_VALUE, it.slowest)
             if (fast != null && slow != null && fast <= slow) ranges[CameraProperty.SHUT_SPEED_VALUE] = fast..slow
@@ -547,6 +601,13 @@ class OlympusCameraController(
             updateZoomEnabled()
             widgets = true
         }
+        info.liveUpdate?.let {
+            // Only during the exposure: the field keeps its last value in between.
+            if (phase == LiveViewSession.Phase.BULB && it.exhausted != displayPaused) {
+                displayPaused = it.exhausted
+                statusText = pausedText()
+            }
+        }
         info.afFrame?.let { if (it.succeeded) lastAfSuccess = AfSuccess(it, SystemClock.elapsedRealtime()) }
 
         var s = streamInfo
@@ -574,8 +635,9 @@ class OlympusCameraController(
                     var q: EnumParam = p
                     if (p.property == CameraProperty.DRIVE_MODE) {
                         // The camera left its "normal" modes (e.g. changed on the body): timer off.
-                        if (selfTimerOn && !LiveValues.isSelfTimerBase(p.current.apiValue)) selfTimerOn = false
-                        q = LiveValues.driveWithSelfTimer(p, selfTimerOn, R.drawable.ic_self_timer)
+                        // Live Bulb / Live Time: no self-timer at all (no timer entries either).
+                        if (selfTimerOn && (liveExposure || !LiveValues.isSelfTimerBase(p.current.apiValue))) selfTimerOn = false
+                        if (!liveExposure) q = LiveValues.driveWithSelfTimer(p, selfTimerOn, R.drawable.ic_self_timer)
                     }
                     val held = (holdUntil[q.property] ?: 0L) > now
                     LiveValues.apply(q, if (held) null else readings[q.property], ranges[q.property])
@@ -745,9 +807,30 @@ class OlympusCameraController(
 
     /** What each session phase means for the screen. Main thread. */
     private fun applyPhase(p: LiveViewSession.Phase) {
+        val before = phase
         phase = p
-        val waiting = p == LiveViewSession.Phase.SHOOTING && !burstInProgress &&
-            recordingStartedAt == null && longExposure()
+        // Live Bulb / Live Time: timer while exposing, stopped by the app at the camera's
+        // limit; after the stop "Processing…" on a dark frame.
+        val bulb = p == LiveViewSession.Phase.BULB
+        if (bulb && bulbStartedAt == null) {
+            bulbStartedAt = SystemClock.elapsedRealtime()
+            displayPaused = false
+            bulbLimitMinutes?.takeIf { it > 0 }?.let { m ->
+                main.postDelayed(exposureLimit, (m * 60_000L - EXPOSURE_LIMIT_LEAD_MS).coerceAtLeast(0))
+            }
+        }
+        if (!bulb) {
+            bulbStartedAt = null
+            displayPaused = false
+            main.removeCallbacks(exposureLimit)
+        }
+        if (before == LiveViewSession.Phase.BULB && p == LiveViewSession.Phase.SHOOTING) bulbProcessing = true
+        if (p != LiveViewSession.Phase.SHOOTING) bulbProcessing = false
+        // The camera drops the touch AF point across the preview (OI.Share sends it again).
+        if (before == LiveViewSession.Phase.RESUMING && p == LiveViewSession.Phase.LIVE &&
+            afByTapEnabled && afAssigned) lastAfPoint?.let { session?.assignAfFrame(it) }
+        val waiting = bulbProcessing || (p == LiveViewSession.Phase.SHOOTING && !burstInProgress &&
+            recordingStartedAt == null && longExposure())
         if (waiting != waitingExposure) waitingExposure = waiting
         if (p != LiveViewSession.Phase.LIVE) cancelCountdown()
         updateControls()
@@ -756,7 +839,9 @@ class OlympusCameraController(
                 burstInProgress = true
                 statusText = app.getString(R.string.lv_burst)
             }
+            LiveViewSession.Phase.BULB -> statusText = pausedText()   // the picture builds up in Live View
             LiveViewSession.Phase.SHOOTING -> statusText = when {
+                bulbProcessing -> app.getString(R.string.lv_processing)
                 burstInProgress -> app.getString(R.string.lv_saving_burst)
                 recordingStartedAt != null -> app.getString(R.string.lv_stopping_recording)
                 longExposure() -> app.getString(R.string.lv_waiting_exposure)
@@ -791,6 +876,10 @@ class OlympusCameraController(
         val c = caps
         val em = props[LiveViewSession.EXPOSE_MOVIE]?.value
         if (em != exposeMovie) { exposeMovie = em; applyTouchRules() }
+        val speed = props["shutspeedvalue"]?.value
+        val live = speed == LIVE_BULB || speed == LIVE_TIME
+        if (live != liveExposure) { liveExposure = live; applyTouchRules() }
+        bulbLimitMinutes = props[LiveViewSession.BULB_TIME_LIMIT]?.value?.toIntOrNull()
         activeFrame = AfFrame.parseActiveFrame(props["touchactiveframe"]?.value)
         applyActiveFrame()
         baseParams = DescMapping.params(props, { name -> c?.canSet(name) == true })
@@ -862,6 +951,8 @@ class OlympusCameraController(
 
     private fun ui(block: () -> Unit) { main.post(block) }
 
+    private fun pausedText(): String? = if (displayPaused) app.getString(R.string.lv_display_paused) else null
+
     private fun toast(msg: String, length: Int = Toast.LENGTH_LONG) = Toast.makeText(app, msg, length).show()
 
     /** The camera's Wi-Fi network, so traffic does not go out over mobile data. */
@@ -895,6 +986,8 @@ class OlympusCameraController(
         private const val HAND_OVER_TIMEOUT_MS = 1500L
         /** The self-timer beeps on its last this many seconds. */
         private const val BEEP_SECONDS = 4
+        /** The app's stoptake comes this long before the camera's bulbtimelimit. */
+        private const val EXPOSURE_LIMIT_LEAD_MS = 1_000L
         /** A focus failure shows a red frame this long. */
         const val FAILED_AF_SHOW_MS = 750L
         /** AF frame size (lvqty pixels) for a red frame when the reply has no position. */
@@ -906,7 +999,9 @@ class OlympusCameraController(
         private const val ISO_AUTO = "Auto"
 
         /** Shutter speeds whose shooting behaviour is not captured yet: shutter disabled. */
-        private val LIVE_SHUTTER_SPEEDS = setOf("livebulb", "livetime", "livecomp")
+        private const val LIVE_BULB = "livebulb"
+        private const val LIVE_TIME = "livetime"
+        private const val LIVE_COMP = "livecomp"
     }
 }
 

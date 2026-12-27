@@ -16,6 +16,10 @@ enum class ShutterKind {
     BURST,
     /** Red, ic_mode_video (ic_square while recording): starts / stops a movie. */
     MOVIE,
+    /** Red, ic_letter_upper_b: Live Bulb, exposes while held. */
+    BULB,
+    /** Red, ic_letter_upper_t (ic_square while exposing): Live Time, a press starts, the next stops. */
+    TIME,
     /** Blue, ic_eye_slash_solid: closes the preview of the last shot. */
     PREVIEW,
 }
@@ -27,6 +31,8 @@ enum class ShutterKind {
 data class ShutterState(
     val kind: ShutterKind = ShutterKind.SINGLE,
     val recording: Boolean = false,
+    /** A Live Bulb / Live Time exposure is running. */
+    val exposing: Boolean = false,
     val enabled: Boolean = true,
     /** The app's self-timer is on: a single shot starts a countdown (timer icon). */
     val selfTimer: Boolean = false,
@@ -134,6 +140,8 @@ interface CameraController {
 
     /** android.os.SystemClock.elapsedRealtime() when recording started, or null. */
     val recordingStartedAt: Long? get() = null
+    /** elapsedRealtime() when a Live Bulb / Live Time exposure started, or null. */
+    val bulbStartedAt: Long? get() = null
 
     /**
      * Tap-to-focus is on: a tap on the live image focuses there (assignafframe).

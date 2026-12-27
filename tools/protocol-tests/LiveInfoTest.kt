@@ -55,6 +55,26 @@ fun main(args: Array<String>) {
     check("f-number current 3.5", c.focal?.current == "3.5", c.focal)
     check("exposure warning on, meter off (two 16-bit words)", c.expWarning == ExpWarning(true, false), c.expWarning)
 
+    println("Live modes: ID 8 current speed as a code in numerator and denominator")
+    fun speedOf(num: Int, den: Int) =
+        LiveInfoDecoder().decode(header(field(8, 0x003c, 0x0001, 0x0001, 0x0fa0, num, den)))?.shutSpeed
+    check("captured 0001/00a0 -> 160", speedOf(0x0001, 0x00a0)?.current == "160", speedOf(0x0001, 0x00a0))
+    check("captured fffe/fffe -> livebulb (not 1\")", speedOf(0xfffe, 0xfffe)?.current == "livebulb", speedOf(0xfffe, 0xfffe))
+    check("captured fffd/fffd -> livetime", speedOf(0xfffd, 0xfffd)?.current == "livetime", speedOf(0xfffd, 0xfffd))
+    check("captured fffb/fffb -> livecomp", speedOf(0xfffb, 0xfffb)?.current == "livecomp", speedOf(0xfffb, 0xfffb))
+    check("unknown fffc/fffc -> null (the setting is shown)", speedOf(0xfffc, 0xfffc)?.current == null, speedOf(0xfffc, 0xfffc))
+    check("slowest/fastest still decoded", speedOf(0xfffe, 0xfffe)?.let { it.slowest == "60\"" && it.fastest == "4000" } == true)
+    check("1/1 is still 1\"", speedOf(1, 1)?.current == "1\"", speedOf(1, 1))
+
+    println("liveaddinfo (ID 15), captured in Live Time: 0018 000N 01f4 0000")
+    val lt = LiveInfoDecoder()
+    val first = lt.decode(header(field(15, 0x0018, 0x0001, 0x01f4, 0x0000)))?.liveUpdate
+    check("update 1 of 24, every 500 ms", first == LiveUpdateInfo(24, 1, 500), first)
+    check("not exhausted", first?.exhausted == false)
+    val last = lt.decode(header(field(15, 0x0018, 0x0018, 0x01f4, 0x0000)))?.liveUpdate
+    check("update 24 of 24: display paused", last?.exhausted == true, last)
+    check("same value again: unchanged", lt.decode(header(field(15, 0x0018, 0x0018, 0x01f4, 0x0000))) == null)
+
     println("reset(): a new stream reports everything again")
     d.reset()
     check("all fields back", d.decode(samples[2])?.zoom != null)
@@ -88,6 +108,11 @@ fun main(args: Array<String>) {
         LiveInfoDecoder().decode(header(field(19, 0, 100, 0, 0), field(106, 0, 3600, 0, 0)))!!.maxMovieSeconds == 100L)
     check("AF succeeded with its frame", LiveInfoDecoder().decode(field(2, 0, 1, 0, 100, 0, 80, 0, 40, 0, 30))!!.afFrame
         ?.let { it.succeeded && it.x == 100 && it.height == 30 } == true)
+    check("mntmediainfo 0x22 -> writing (Live Bulb), 0x02 -> not",
+        LiveInfoDecoder().decode(field(3, 0, 0x22))!!.mediaWriting == true &&
+            LiveInfoDecoder().decode(field(3, 0, 0x02))!!.mediaWriting == false)
+    check("captured stream: not writing", LiveInfoDecoder().decode(samples[0])!!.mediaWriting == false,
+        LiveInfoDecoder().decode(samples[0])!!.mediaWriting)
     val trunc = samples[0].copyOf(samples[0].size - 3)
     check("truncated header: no exception, earlier fields kept", LiveInfoDecoder().decode(trunc)?.maxTakeNum == 3880)
     check("empty header: null", LiveInfoDecoder().decode(ByteArray(0)) == null)

@@ -62,7 +62,13 @@
     <string name="lv_preview_bad">The preview image could not be shown</string>
     <string name="lv_rec_timer">Rec: %1$02d:%2$02d</string>
     <string name="shutter_selftimer">Shutter not available yet in self-timer drive modes</string>
-    <string name="shutter_bulb">Shutter not available yet with Bulb, Live Time or Live Comp</string>
+    <string name="shutter_live_comp">Shutter not available yet with Live Comp</string>
+    <string name="lv_exposure_timer">Exposure: %1$02d:%2$02d</string>
+    <string name="lv_display_paused">Display paused,\nexposure continues</string>
+    <string name="lv_exposure_limit">Exposure limit reached (%1$d min)</string>
+    <string name="lv_processing">Processing…</string>
+    <string name="back_release_shutter">Release the shutter first</string>
+    <string name="back_stop_exposure">Stop the exposure first</string>
     <string name="shutter_no_movie">This camera does not support movie recording over Wi-Fi</string>
     <string name="shutter_no_burst">This camera cannot stop a burst over Wi-Fi</string>
 

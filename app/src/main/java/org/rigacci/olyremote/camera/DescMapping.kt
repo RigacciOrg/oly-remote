@@ -23,7 +23,7 @@ object DescMapping {
 
     private val SPECS = listOf(
         Spec(CameraProperty.ISO_SPEED_VALUE, "ISO sensitivity", PropertyLabels::textOptions),
-        Spec(CameraProperty.SHUT_SPEED_VALUE, "Shutter speed", PropertyLabels::textOptions),
+        Spec(CameraProperty.SHUT_SPEED_VALUE, "Shutter speed", PropertyLabels::shutterOptions),
         Spec(CameraProperty.FOCAL_VALUE, "Aperture (f-stop)", PropertyLabels::textOptions),
         Spec(CameraProperty.WB_VALUE, "White balance", PropertyLabels::wbOptions),
         Spec(CameraProperty.EXP_COMP, "Exposure compensation", PropertyLabels::textOptions),

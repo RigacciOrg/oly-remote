@@ -341,6 +341,52 @@ fun main(args: Array<String>) {
         s.stop(); rec.closed.await(10, TimeUnit.SECONDS); cam.shutdown()
     }
 
+    val BULB_START = "exec_takemotion.cgi?com=starttake&exposuremin=8"
+    val STOP_TAKE = "exec_takemotion.cgi?com=stoptake"
+
+    println("23. Live Bulb: hold = starttake&exposuremin=8 (bulbtimelimit); release = stoptake; preview after the writing flag clears")
+    run {
+        val cam = FakeCamera(frames = 1000, bulbProcessMs = 1500); val rec = Recorder(); val s = shooting(cam, rec)
+        s.start(); rec.live.await(10, TimeUnit.SECONDS)
+        s.startBulb(); check("BULB", waitUntil { s.phase == Phase.BULB })
+        Thread.sleep(600)
+        check("starttake&exposuremin=8", sent(cam).firstOrNull() == BULB_START, sent(cam))
+        check("stream still running while exposing", cam.requests.none { it.contains("stopliveview") })
+        s.stopBulb()
+        check("preview", waitUntil { s.phase == Phase.PREVIEW })
+        val i = cam.requests.indexOf("exec_takemisc.cgi?com=stopliveview")
+        check("stoptake, then stopliveview and getrecview", sent(cam).take(4) ==
+            listOf(BULB_START, STOP_TAKE, "exec_takemisc.cgi?com=stopliveview", "exec_takemisc.cgi?com=getrecview"), sent(cam))
+        check("waited for the camera (writing cleared before stopliveview)",
+            cam.writingClearedAt in 1..cam.stopLiveViewAt && cam.stopLiveViewAt - cam.bulbStoppedAt >= 1400,
+            "cleared ${cam.writingClearedAt - cam.bulbStoppedAt} ms, stopliveview ${cam.stopLiveViewAt - cam.bulbStoppedAt} ms after stoptake")
+        s.stop(); rec.closed.await(10, TimeUnit.SECONDS); cam.shutdown()
+    }
+
+    println("24. Live Bulb, camera without the writing flag: waits for the frames to resume")
+    run {
+        val cam = FakeCamera(frames = 1000, bulbProcessMs = 2500, bulbFlag = false); val rec = Recorder(); val s = shooting(cam, rec)
+        s.start(); rec.live.await(10, TimeUnit.SECONDS)
+        s.startBulb(); waitUntil { s.phase == Phase.BULB }; Thread.sleep(300)
+        s.stopBulb()
+        check("preview", waitUntil { s.phase == Phase.PREVIEW })
+        check("stopliveview after the silence ended", cam.stopLiveViewAt - cam.bulbStoppedAt >= 2400,
+            "${cam.stopLiveViewAt - cam.bulbStoppedAt} ms")
+        s.stop(); rec.closed.await(10, TimeUnit.SECONDS); cam.shutdown()
+    }
+
+    println("25. Live Bulb: leaving during the exposure sends stoptake before stopliveview")
+    run {
+        val cam = FakeCamera(frames = 1000); val rec = Recorder(); val s = shooting(cam, rec)
+        s.start(); rec.live.await(10, TimeUnit.SECONDS)
+        s.startBulb(); waitUntil { s.phase == Phase.BULB }; settle(cam)
+        val n = cam.requests.size
+        s.stop(); rec.closed.await(10, TimeUnit.SECONDS)
+        check("stoptake, stopliveview", cam.requests.drop(n).take(2) == listOf(STOP_TAKE, "exec_takemisc.cgi?com=stopliveview"),
+            cam.requests.drop(n))
+        cam.shutdown()
+    }
+
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) System.exit(1)
 }

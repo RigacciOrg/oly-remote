@@ -24,6 +24,19 @@ object PropertyLabels {
     fun textOptions(values: List<String>): List<PropertyOption> =
         values.map { PropertyOption(it, it, listOf(Text(it))) }
 
+    /** shutspeedvalue: plain text, the live modes as B, T, C (the list says the full name). */
+    fun shutterOptions(values: List<String>): List<PropertyOption> = values.map { v ->
+        val live = LIVE_SPEEDS[v]
+        if (live == null) PropertyOption(v, v, listOf(Text(v)))
+        else PropertyOption(v, v, listOf(Text(live.first)), listOf(Text(live.second)))
+    }
+
+    private val LIVE_SPEEDS = mapOf(
+        "livebulb" to ("B" to "Live Bulb"),
+        "livetime" to ("T" to "Live Time"),
+        "livecomp" to ("C" to "Live Comp"),
+    )
+
     // ---- wbvalue -------------------------------------------------------------
 
     private class Wb(val label: String, val icon: Int? = null, val glyphs: String? = null)

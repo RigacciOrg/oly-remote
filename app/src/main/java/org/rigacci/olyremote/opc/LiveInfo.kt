@@ -21,8 +21,12 @@ data class AfFrameInfo(val result: Int, val x: Int, val y: Int, val width: Int, 
     val succeeded: Boolean get() = result == 1
 }
 
-/** ID 8, as shutspeedvalue labels: 60", 1.3", 6 (= 1/6 s), 125, 16000. */
-data class ShutSpeedInfo(val slowest: String, val fastest: String, val current: String)
+/**
+ * ID 8, as shutspeedvalue labels: 60", 1.3", 6 (= 1/6 s), 125, 16000. In the live
+ * modes [current] is the desclist name (livebulb, livetime, livecomp); null for a
+ * special code not known yet (the widget then shows the setting).
+ */
+data class ShutSpeedInfo(val slowest: String, val fastest: String, val current: String?)
 
 /** ID 9, as focalvalue labels ("3.5", "22"); null where the camera sends 0 (no lens). */
 data class FocalInfo(val max: String?, val min: String?, val current: String?)
@@ -32,6 +36,16 @@ data class ExpCompInfo(val max: String, val min: String, val current: String)
 
 /** ID 12: the effective ISO ("200", or "LOW"), the Auto flag, the extended-ISO warning. */
 data class IsoInfo(val current: String, val auto: Boolean, val extendedWarning: Boolean)
+
+/**
+ * ID 15 liveaddinfo, during Live Bulb / Live Time: the screen updates of the
+ * picture building up. Captured: `0018 000N 01f4 0000` = at most 24 updates, N
+ * so far, one every 500 ms. After the last one the camera stops sending frames
+ * but the exposure goes on until stoptake.
+ */
+data class LiveUpdateInfo(val max: Int, val count: Int, val intervalMs: Int) {
+    val exhausted: Boolean get() = max > 0 && count >= max
+}
 
 /** ID 16: exposure warning and exposure-metering warning. */
 data class ExpWarning(val exposure: Boolean, val meter: Boolean)
@@ -54,14 +68,21 @@ class LiveInfo {
     var expWarning: ExpWarning? = null; internal set
     var focusMode: String? = null; internal set
     var zoom: ZoomInfo? = null; internal set
+    /**
+     * mntmediainfo (ID 3) bit 0x20: the camera is writing (set from the start of a
+     * Live Bulb / Live Time to the end of its processing: the photo is ready when it clears).
+     */
+    var mediaWriting: Boolean? = null; internal set
+    /** Live Bulb / Live Time screen updates (ID 15). */
+    var liveUpdate: LiveUpdateInfo? = null; internal set
     /** Seconds of movie that still fit on the card (ID 19, or ID 106 if 19 is absent). */
     var maxMovieSeconds: Long? = null; internal set
 
     override fun toString() = listOfNotNull(
-        afFrame?.let { "af=$it" }, maxTakeNum?.let { "maxtakenum=$it" }, shutSpeed?.let { "speed=$it" },
+        afFrame?.let { "af=$it" }, mediaWriting?.let { "writing=$it" }, maxTakeNum?.let { "maxtakenum=$it" }, shutSpeed?.let { "speed=$it" },
         focal?.let { "focal=$it" }, expComp?.let { "expcomp=$it" }, wb?.let { "wb=$it" }, iso?.let { "iso=$it" },
         expWarning?.let { "warn=$it" }, focusMode?.let { "focus=$it" }, zoom?.let { "zoom=$it" },
-        maxMovieSeconds?.let { "maxmovie=${it}s" },
+        liveUpdate?.let { "liveadd=$it" }, maxMovieSeconds?.let { "maxmovie=${it}s" },
     ).joinToString(", ", "LiveInfo(", ")")
 }
 
@@ -122,9 +143,10 @@ class LiveInfoDecoder(
         val words = len / 2
         when (id) {
             2 -> if (words >= 10) out.afFrame = AfFrameInfo(dw(0), dw(1), dw(2), dw(3), dw(4))
+            3 -> if (words >= 2) out.mediaWriting = (dw(0) and MEDIA_WRITING) != 0
             5 -> if (words >= 2) out.maxTakeNum = dw(0)
             8 -> if (words >= 6) out.shutSpeed = ShutSpeedInfo(
-                shutterLabel(w(0), w(1)), shutterLabel(w(2), w(3)), shutterLabel(w(4), w(5)))
+                shutterLabel(w(0), w(1)), shutterLabel(w(2), w(3)), currentShutterLabel(w(4), w(5)))
             9 -> if (words >= 6) out.focal = FocalInfo(fNumberLabel(dw(0)), fNumberLabel(dw(1)), fNumberLabel(dw(2)))
             10 -> if (words >= 6) out.expComp = ExpCompInfo(expCompLabel(dw(0)), expCompLabel(dw(1)), expCompLabel(dw(2)))
             11 -> if (words >= 2) out.wb = dw(0).toString()
@@ -133,6 +155,7 @@ class LiveInfoDecoder(
                 auto = w(2) == 1,
                 extendedWarning = dw(2) == 1,
             )
+            15 -> if (words >= 3) out.liveUpdate = LiveUpdateInfo(max = w(0), count = w(1), intervalMs = w(2))
             16 -> if (words >= 2) out.expWarning = ExpWarning(exposure = w(0) == 1, meter = w(1) == 1)
             // 7 = MF too, seen in captured streams.
             17 -> if (words >= 1) out.focusMode = when (w(0)) { 0 -> "S-AF"; 1 -> "C-AF"; 2, 7 -> "MF"; else -> "" }
@@ -147,11 +170,12 @@ class LiveInfoDecoder(
         const val ID_MAX_MOVIE_TIME = 19
         const val ID_MAX_MOVIE_TIME_2 = 106
         private const val ISO_LOW = 0xFFFE
+        private const val MEDIA_WRITING = 0x20
 
         /** The fields decoded (others, e.g. 1 framesize, which changes every frame, are skipped). */
         private val NAMES = arrayOfNulls<String>(MAX_ID + 1).also {
-            it[2] = "afframeinfo"; it[5] = "maxtakenum"; it[8] = "shutspeedvalue"; it[9] = "focalvalue"
-            it[10] = "expcomp"; it[11] = "wbvalue"; it[12] = "isospeedvalue"; it[16] = "expphotowarning"
+            it[2] = "afframeinfo"; it[3] = "mntmediainfo"; it[5] = "maxtakenum"; it[8] = "shutspeedvalue"; it[9] = "focalvalue"
+            it[10] = "expcomp"; it[11] = "wbvalue"; it[12] = "isospeedvalue"; it[15] = "liveaddinfo"; it[16] = "expphotowarning"
             it[17] = "focusinfo"; it[18] = "zoominfo"; it[19] = "maxmovietime"
         }
 
@@ -193,6 +217,19 @@ fun shutterLabel(num: Int, den: Int): String {
     if (abs(SHUTTER_LOG[nearest] - l) < 0.07) return SHUTTER_SPEEDS[nearest]
     return if (seconds >= 1.0) oneDecimal(seconds) + "\"" else oneDecimal(1.0 / seconds)
 }
+
+/**
+ * The current speed of ID 8: in the live modes the camera sends a code in both
+ * numerator and denominator (captured: 0xFFFE livebulb, 0xFFFD livetime,
+ * 0xFFFB livecomp), which as a fraction would read 1". Other 0xFFxx codes: null.
+ */
+fun currentShutterLabel(num: Int, den: Int): String? {
+    if (num == den && num >= SPECIAL_SPEED_MIN) return SPECIAL_SPEEDS[num]
+    return shutterLabel(num, den)
+}
+
+private const val SPECIAL_SPEED_MIN = 0xFF00
+private val SPECIAL_SPEEDS = mapOf(0xFFFE to "livebulb", 0xFFFD to "livetime", 0xFFFB to "livecomp")
 
 /** 10x F-number as a focalvalue label: 35 -> "3.5", 56 -> "5.6", 140 -> "14", 220 -> "22"; 0 -> null. */
 fun fNumberLabel(x10: Int): String? = when {

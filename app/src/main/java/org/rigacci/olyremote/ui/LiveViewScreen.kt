@@ -125,12 +125,18 @@ fun LiveViewScreen(controller: CameraController, grid: GridOptions = GridOptions
     val zoomOpen = open?.property == CameraProperty.ZOOM_INFO
     val counting = controller.countdown != null
     val recording = controller.recordingStartedAt != null
+    val bulbExposing = controller.bulbStartedAt != null
     val previewShown = controller.previewImage != null
-    BackHandler(enabled = zoomOpen || counting || recording || previewShown) {
+    BackHandler(enabled = zoomOpen || counting || recording || bulbExposing || previewShown) {
         when {
             zoomOpen -> { controller.zoomStop(); open = null }
             counting -> controller.cancelSelfTimer()
             recording -> Toast.makeText(context, R.string.back_stop_recording, Toast.LENGTH_SHORT).show()
+            bulbExposing -> Toast.makeText(
+                context,
+                if (controller.shutter.kind == ShutterKind.TIME) R.string.back_stop_exposure else R.string.back_release_shutter,
+                Toast.LENGTH_SHORT,
+            ).show()
             previewShown -> controller.closePreview()
         }
     }
@@ -641,6 +647,8 @@ private fun shutterIcon(s: ShutterState): Int = when {
 private fun shutterKindIcon(s: ShutterState): Int = when (s.kind) {
     ShutterKind.SINGLE -> R.drawable.ic_mode_photo
     ShutterKind.BURST -> R.drawable.ic_shooting_sequential
+    ShutterKind.BULB -> R.drawable.ic_letter_upper_b
+    ShutterKind.TIME -> if (s.exposing) R.drawable.ic_square else R.drawable.ic_letter_upper_t
     ShutterKind.MOVIE -> if (s.recording) R.drawable.ic_square else R.drawable.ic_mode_video
     ShutterKind.PREVIEW -> R.drawable.ic_eye_slash_solid
 }
@@ -650,7 +658,7 @@ private fun shutterKindIcon(s: ShutterState): Int = when (s.kind) {
  * is always reserved, so the frame does not move when recording starts.
  */
 @Composable
-private fun RecTimer(since: Long) {
+private fun RecTimer(since: Long, format: Int = R.string.lv_rec_timer, color: Color = REC_RED) {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(since) {
         while (true) {
@@ -660,8 +668,8 @@ private fun RecTimer(since: Long) {
     }
     val seconds = ((now - since) / 1000).coerceAtLeast(0)
     Text(
-        stringResource(R.string.lv_rec_timer, seconds / 60, seconds % 60),
-        color = REC_RED,
+        stringResource(format, seconds / 60, seconds % 60),
+        color = color,
         fontSize = INFO_TEXT,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
@@ -690,8 +698,10 @@ private fun InfoStrip(controller: CameraController) {
     Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
         Column(Modifier.align(Alignment.TopStart)) {
             val since = controller.recordingStartedAt
+            val bulb = controller.bulbStartedAt
             when {
                 since != null -> RecTimer(since)
+                bulb != null -> RecTimer(bulb, R.string.lv_exposure_timer, Color.White)   // Live Bulb / Live Time
                 movie -> InfoText(info.maxRecSeconds?.let { s ->
                     stringResource(R.string.lv_max_rec, s / 3600, s % 3600 / 60, s % 60)
                 } ?: "")

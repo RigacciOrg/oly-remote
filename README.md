@@ -32,7 +32,7 @@ in Live View opens it.
 *From left to right: the complete Live View screen, the takemode widget, the
 drive mode widget and the zoom widget.*
 
-> **Status (v1.0).** Live View connects to the camera over Wi-Fi (OPC
+> **Status (v1.1).** Live View connects to the camera over Wi-Fi (OPC
 > "Communication Protocol for Open Platform Camera"): it shows the live JPEG
 > stream, fills the widgets from the camera's properties and updates them live
 > from the RTP extension header, the widgets and the takemode button change the
@@ -110,8 +110,8 @@ it, and a row of primary buttons at the bottom.
   sends `starttake&point=…` and continues like the shutter (preview of the shot);
   in a continuous drive mode, holding the finger shoots a burst
   (`starttake&point=…&upperlimit=N`, as the command list nests it) and lifting it
-  sends `stoptake`. Self-timer and live bulb/time/composite are blocked with the
-  shutter's toast. The AF part of the reply is stored for the preview (later).
+  sends `stoptake`. Off with Live Bulb and Live Time (as in OI.Share); Live Comp
+  and the camera's own self-timer modes are blocked with the shutter's toast. The AF part of the reply is stored for the preview (later).
 - **Coordinates:** taps are normalized to the image and scaled to `lvqty`
   (e.g. 640×480), as four-digit numbers. Only taps inside `touchactiveframe`
   (desclist, e.g. `0096-0072_0448x0336`) count; while a touch mode is on it is
@@ -122,7 +122,10 @@ it, and a row of primary buttons at the bottom.
   (movie), or a camera without the command dims them and switches them off
   (`releaseafframe` if a point is assigned), and they stay off when allowed
   again. Leaving Live View also releases an assigned point. Both are hidden over
-  a preview and during a burst; the AF point is assumed to survive the preview.
+  a preview and during a burst. The camera drops the touch AF point across a
+  preview, so when Live View returns with the green frame shown the last point is
+  sent again (`assignafframe`), as OI.Share does. Tap-to-shot is off with Live Bulb
+  and Live Time (as in OI.Share).
 - **Rule-of-thirds grid:** faint lines over the image (Settings, *Grid over Live
   View*); over a preview they follow *Grid over preview*; during a burst they are
   not drawn.
@@ -244,6 +247,39 @@ missing, the timestamp changes early, or the data isn't FFD8…FFD9. Frames are
 decoded on the receiver thread into a pool of three reused bitmaps. The screen
 always shows the newest frame, and frames are skipped if it falls behind.
 
+## Live Bulb and Live Time
+
+With the Speed widget on `livebulb` (shown as **B**; `livetime` **T**, `livecomp` **C**) the shutter shows a **B** and works like
+holding a cable release; on `livetime` it shows a **T**: a press starts the
+exposure (the icon turns to a stop square), the next press stops it. On the
+wire the two are the same (as captured from OI.Share):
+
+- Selecting one sends `set_camprop shutspeedvalue=livebulb` (or `livetime`); the
+  camera itself then forces `drivemode` to `lowvib-normal` (the drive widget
+  turns read-only), drops ISO Auto and caps ISO at 1600; the desclist shows it.
+- **Start** (Bulb: press; Time: first press):
+  `starttake&exposuremin=<bulbtimelimit>`. The reply comes at once. Live View
+  keeps running at about 2 frames/s, the picture building up as on the camera;
+  "Exposure: MM:SS" counts in the info strip. Other controls are disabled.
+- **Screen updates:** the stream's `liveaddinfo` (ID 15) reads
+  `0018 000N 01f4 0000`: at most 24 updates, N so far, one every 500 ms. After
+  the last one (about 12 s) the camera stops sending frames, but the exposure
+  goes on: the frame then shows "Display paused, exposure continues".
+- **Stop** (Bulb: release, or any end of the touch; Time: second press; either:
+  leaving Live View): `stoptake`. The frame is darkened with "Processing…": the
+  camera does noise reduction with the stream silent. It is done when the
+  stream's `mntmediainfo` (ID 3) "writing" bit (0x20) clears: it goes
+  0x02 → 0x22 at the start of the exposure and back about the exposure time
+  plus 2 s after the stop (captured: 4 s → 5.9 s, 19 s → 21.4 s). Without that
+  flag the app waits for the frames to resume; at most the exposure time again
+  plus 15 s. Then the usual `stopliveview`, `getrecview`, preview.
+- **Time limit:** `bulbtimelimit` (desclist, minutes, set in the camera menu).
+  One second before it the app sends `stoptake` itself, with a toast
+  "Exposure limit reached (N min)", and goes on as after a stop.
+- No self-timer (its drive entries are hidden) and no tap-to-shot in these
+  modes. Back during the exposure is ignored: "Release the shutter first" (Bulb)
+  or "Stop the exposure first" (Time).
+
 ## Self-timer
 
 The camera can't be triggered over Wi-Fi in its own self-timer drive modes
@@ -294,6 +330,8 @@ arrives.
   | Self-timer counting| stops the countdown                          |
   | Zoom panel open    | closes the panel (other lists close as well) |
   | Recording a movie  | ignored: toast "Stop recording first"        |
+  | Live Bulb exposing | ignored: toast "Release the shutter first"   |
+  | Live Time exposing | ignored: toast "Stop the exposure first"     |
   | Anything else      | leaves Live View, back to the main menu      |
 
 ## Power zoom
@@ -333,12 +371,14 @@ while shooting). Framesize (ID 1) changes every frame and is skipped.
 | ID  | Field            | Decoded as                                               |
 |-----|------------------|----------------------------------------------------------|
 | 2   | afframeinfo      | AF result + frame; the last success is stored with its time (for the preview, later) |
+| 3   | mntmediainfo     | bit 0x20 "writing": set during a Live Bulb / Live Time until its processing ends |
 | 5   | maxtakenum       | "Maximum Shots: N" (photo modes)                         |
-| 8   | shutspeedvalue   | min/max/current fractions -> `60"`…`16000`, snapped to the known speeds (10/10 = `1"`) |
+| 8   | shutspeedvalue   | min/max/current fractions -> `60"`…`16000`, snapped to the known speeds (10/10 = `1"`); live modes send a code as both numerator and denominator: 0xFFFE `livebulb`, 0xFFFD `livetime`, 0xFFFB `livecomp` |
 | 9   | focalvalue       | ×10: 35 -> `3.5`, 220 -> `22`; 0 = no lens (`-.-`)       |
 | 10  | expcomp          | signed ×10: -17 -> `-1.7`                                |
 | 11  | wbvalue          | first 32-bit word: the WB code (same as the desclist)    |
 | 12  | isospeedvalue    | value (0xFFFE = `LOW`), Auto flag, extended-ISO warning  |
+| 15  | liveaddinfo      | Live Bulb / Live Time screen updates: max, count, interval ms; all used = "Display paused" |
 | 16  | expphotowarning  | two 16-bit words: exposure, metering                     |
 | 17  | focusinfo        | 0 `S-AF`, 1 `C-AF`, 2 and 7 `MF`                         |
 | 18  | zoominfo         | flags (bit 0 = motorized), wide, current, tele, digital  |
@@ -400,15 +440,14 @@ will do, or blue while a preview is shown. Its mode comes from `takemode` and
 - **Retries:** `stopliveview`, `stoptake` and `stopmovietake` are retried 3 more
   times, 0.5 s apart, whatever the failure. If they still fail, the recovery
   sequence runs and the app returns to the menu.
-- **Leaving Live View** while recording or during a burst sends `stopmovietake`
-  or `stoptake` before the usual stop sequence.
+- **Leaving Live View** while recording, during a burst or a Live Bulb / Live Time sends
+  `stopmovietake` or `stoptake` before the usual stop sequence.
 - **Timeouts:** `starttake` 2 × exposure + 10 s (from `shutspeedvalue`; unknown =
   as for 60 s), `stoptake` and `stopmovietake` 60 s, `getrecview` 30 s,
   `startmovietake` 10 s, other commands 5 s. The stream watchdog is paused while
   the camera is shooting, saving or exposing.
 - **Not available yet** (dimmed; a tap shows a short toast): the
-  `livebulb`, `livetime` and `livecomp` shutter speeds, until their OI.Share
-  behaviour is captured, and the camera's own self-timer modes if the camera is
+  `livecomp` shutter speed, until its OI.Share behaviour is captured, and the camera's own self-timer modes if the camera is
   set to one anyway. Also dimmed if the camera lacks the commands
   (`stoptake` for burst, `startmovietake`/`stopmovietake` for movie); without
   `getrecview` there is no preview.
@@ -528,7 +567,9 @@ org.rigacci.olyremote
   movie: sent between takemode and desclist, not sent from a mode it doesn't
   list, and a refusal that doesn't restart Live View. Then the camera's own
   self-timer at start: switched to `normal` before Live View, and left alone
-  otherwise.
+  otherwise. Then Live Bulb (the simulated camera pauses the stream and raises
+  the writing flag like the captured one): press/release, the wait for the flag
+  (or, without it, for the frames to resume), and `stoptake` when leaving.
   And the takemode tables: photo modes (56 cells) and movie by `exposemovie`
   (16 cells), plus unknown modes and movie without a usable `exposemovie`.
   And the RTP extension-header decoder, on headers captured from a real stream
@@ -600,8 +641,7 @@ bumpBuild`, `bumpVersion` or `bumpMajor` as a separate command before building.
 ## Next step
 
 - Show the AF result on the preview of the shot (stored from `afframeinfo`).
-- The shutter with Bulb / Live Time / Live Comp, once their OI.Share behaviour
-  is captured.
+- The shutter with Live Comp, once its OI.Share behaviour is captured.
 
 ## License
 

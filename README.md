@@ -311,6 +311,18 @@ from the stream, else the setting; e.g. 1.3" and longer), the frozen frame is
 darkened and "Waiting for exposure to complete…" is shown until the preview
 arrives.
 
+As captured from OI.Share (4", noise reduction auto): `starttake` replies only
+when the shot is done, after AF, exposure and noise reduction (8.75 s), with the
+stream silent all the while. So the reply is what ends the wait; the stream has
+nothing to tell before it. The calculated time is only the reply's timeout (see
+Shutter).
+
+After the reply the stream resumes with the `mntmediainfo` "writing" bit (0x20)
+set until the card write ends (captured: 0.4–1.1 s). OI.Share sends
+`stopliveview` only after that, and so does the app, for every single shot and
+tap-to-shot: it waits for the bit to clear, at most 3 s; if no frame shows the
+bit within 1 s (a camera without it) it goes on at once.
+
 ## Play button and Back
 
 - **Play** opens [oly-imageshare](https://github.com/RigacciOrg/oly-imageshare)
@@ -418,7 +430,7 @@ will do, or blue while a preview is shown. Its mode comes from `takemode` and
 
 | Mode | When | Icon | A press does |
 | --- | --- | --- | --- |
-| Single | otherwise | `ic_mode_photo` | `starttake`, `stopliveview`, `getrecview` → preview |
+| Single | otherwise | `ic_mode_photo` | `starttake`, wait for the card write, `stopliveview`, `getrecview` → preview |
 | Burst | `drivemode` contains `continuous` | `ic_shooting_sequential` | hold: `starttake&upperlimit=N`; release: `stoptake`, `stopliveview`, `getrecview` → preview |
 | Movie | `takemode` = `movie` (wins over burst) | `ic_mode_video`, `ic_square` while recording | toggles `startmovietake&limitter=-1&liveview=on` / `stopmovietake` |
 | Preview | the last shot is shown | `ic_eye_slash_solid` (blue) | back to Live View |
@@ -443,7 +455,9 @@ will do, or blue while a preview is shown. Its mode comes from `takemode` and
 - **Leaving Live View** while recording, during a burst or a Live Bulb / Live Time sends
   `stopmovietake` or `stoptake` before the usual stop sequence.
 - **Timeouts:** `starttake` 2 × exposure + 10 s (from `shutspeedvalue`; unknown =
-  as for 60 s), `stoptake` and `stopmovietake` 60 s, `getrecview` 30 s,
+  as for 60 s), plus the anti-shock delay before the exposure: `lowvibtime` with a
+  `lowvib-*` drive mode, `SilentTime` with a `silent-*` one (desclist, ms; -1 =
+  off), up to 30 s. `stoptake` and `stopmovietake` 60 s, `getrecview` 30 s,
   `startmovietake` 10 s, other commands 5 s. The stream watchdog is paused while
   the camera is shooting, saving or exposing.
 - **Not available yet** (dimmed; a tap shows a short toast): the

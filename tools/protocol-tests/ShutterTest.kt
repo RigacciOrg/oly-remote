@@ -40,6 +40,15 @@ fun main(args: Array<String>) {
     check("125 (1/125 s) -> 10.016 s", OpcRequests.startTakeTimeoutMs("125") == 10_016)
     check("unknown -> as 60 s", OpcRequests.startTakeTimeoutMs("livebulb") == 130_000 && OpcRequests.startTakeTimeoutMs(null) == 130_000)
 
+    println("Anti-shock delay in the starttake timeout")
+    val desc = mapOf("lowvibtime" to "30000", "SilentTime" to "2000")
+    check("lowvib-normal: lowvibtime 30 s", OpcRequests.shutterDelayMs("lowvib-normal") { desc[it] } == 30_000)
+    check("silent-normal: SilentTime 2 s", OpcRequests.shutterDelayMs("silent-normal") { desc[it] } == 2_000)
+    check("normal: none", OpcRequests.shutterDelayMs("normal") { desc[it] } == 0)
+    check("-1 (off) and missing: none", OpcRequests.shutterDelayMs("lowvib-normal") { "-1" } == 0 &&
+        OpcRequests.shutterDelayMs("lowvib-normal") { null } == 0 && OpcRequests.shutterDelayMs(null) { "500" } == 0)
+    check("4\" with 30 s anti-shock -> 48 s", OpcRequests.startTakeTimeoutMs("4\"", 30_000) == 48_000)
+
     println("1. single shot, preview, back to Live View")
     run {
         val cam = FakeCamera(frames = 1000); val rec = Recorder(); val s = shooting(cam, rec)
@@ -59,6 +68,44 @@ fun main(args: Array<String>) {
         s.stop(); rec.closed.await(10, TimeUnit.SECONDS)
         check("clean close", rec.error == null && rec.warnings.isEmpty(), "${rec.error} ${rec.warnings}")
         cam.shutdown()
+    }
+
+    println("1b. single shot: stopliveview only after the writing flag clears")
+    run {
+        val cam = FakeCamera(frames = 1000, shotWriteMs = 800); val rec = Recorder(); val s = shooting(cam, rec)
+        s.start(); rec.live.await(10, TimeUnit.SECONDS)
+        s.takePicture()
+        check("preview shown", waitUntil { s.phase == Phase.PREVIEW })
+        check("stopliveview after the write ended", cam.writingClearedAt in 1..cam.stopLiveViewAt,
+            "cleared ${cam.writingClearedAt} stop ${cam.stopLiveViewAt}")
+        check("and not much later", cam.stopLiveViewAt - cam.writingClearedAt < 500, cam.stopLiveViewAt - cam.writingClearedAt)
+        s.stop(); rec.closed.await(10, TimeUnit.SECONDS)
+        check("clean close", rec.error == null && rec.warnings.isEmpty(), "${rec.error} ${rec.warnings}")
+        cam.shutdown()
+    }
+
+    println("1c. single shot, camera without the writing flag: on after about 1 s")
+    run {
+        val cam = FakeCamera(frames = 1000, bulbFlag = false); val rec = Recorder(); val s = shooting(cam, rec)
+        s.start(); rec.live.await(10, TimeUnit.SECONDS)
+        val t0 = System.currentTimeMillis()
+        s.takePicture()
+        check("preview shown", waitUntil { s.phase == Phase.PREVIEW })
+        val wait = cam.stopLiveViewAt - t0
+        check("stopliveview 1-2 s after the shot", wait in 1_000..2_000, wait)
+        s.stop(); rec.closed.await(10, TimeUnit.SECONDS); cam.shutdown()
+    }
+
+    println("1d. single shot, write never reported done: on after 3 s")
+    run {
+        val cam = FakeCamera(frames = 1000, shotWriteMs = 60_000); val rec = Recorder(); val s = shooting(cam, rec)
+        s.start(); rec.live.await(10, TimeUnit.SECONDS)
+        val t0 = System.currentTimeMillis()
+        s.takePicture()
+        check("preview shown", waitUntil(8_000) { s.phase == Phase.PREVIEW })
+        val wait = cam.stopLiveViewAt - t0
+        check("stopliveview about 3 s after the shot", wait in 3_000..4_000, wait)
+        s.stop(); rec.closed.await(10, TimeUnit.SECONDS); cam.shutdown()
     }
 
     println("2. starttake answers take=ng: toast, restart Live View, no getrecview")

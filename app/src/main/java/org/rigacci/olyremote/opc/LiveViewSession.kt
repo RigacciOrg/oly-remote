@@ -344,13 +344,40 @@ class LiveViewSession(
     private fun runSingle(point: String?) {
         setPhase(Phase.SHOOTING)
         receiver?.watchdogPaused = true
+        mediaWriting = false
+        writingSeen = false
         val failure = startTake(upperLimit = null, point = point)
         if (failure != null) {
             listener.onWarning("Photo not taken: $failure")
             restartLiveView()
             return
         }
+        awaitShotWritten(System.currentTimeMillis())
         showRecView()
+    }
+
+    /**
+     * starttake replies when the shot is taken (after exposure and noise reduction);
+     * then the stream resumes with the mntmediainfo "writing" flag set until the
+     * card write ends (captured: 0.4-1.1 s). OI.Share waits for that before
+     * stopliveview, and so does the app. No flag within [SHOT_FLAG_WAIT_MS]: a
+     * camera without it, go on at once. At most [SHOT_WRITE_MAX_MS].
+     */
+    private fun awaitShotWritten(repliedAt: Long) {
+        val deadline = repliedAt + SHOT_WRITE_MAX_MS
+        while (!cancelRequested && !closed.get()) {
+            val now = System.currentTimeMillis()
+            if (writingSeen) {
+                if (!mediaWriting) return
+            } else if (now > repliedAt + SHOT_FLAG_WAIT_MS) {
+                return
+            }
+            if (now >= deadline) {
+                OpcLog.w("shot: card write not reported done; fetching the preview")
+                return
+            }
+            Thread.sleep(50)
+        }
     }
 
     private fun runStartBurst(point: String?) {
@@ -450,7 +477,8 @@ class LiveViewSession(
 
     /** starttake; null if the camera answered <take>ok</take>, else what went wrong. */
     private fun startTake(upperLimit: Int?, point: String? = null, exposureMin: String? = null): String? {
-        val timeout = OpcRequests.startTakeTimeoutMs(props["shutspeedvalue"]?.value)
+        val delay = OpcRequests.shutterDelayMs(props[DRIVE_MODE]?.value) { props[it]?.value }
+        val timeout = OpcRequests.startTakeTimeoutMs(props["shutspeedvalue"]?.value, delay)
         return try {
             val r = http.get(OpcRequests.startTake(upperLimit, point, exposureMin), timeout).requireOk()
             val response = try { parseXml(r.command, r.body, "response") } catch (e: OpcException) { null }
@@ -808,6 +836,10 @@ class LiveViewSession(
         const val BULB_NO_FLAG_WAIT_MS = 3_000L
         /** A pause in the stream this long counts as silence (Live Bulb frames come every 0.5 s). */
         const val BULB_SILENCE_MS = 1_500L
+        /** After a single shot, the writing flag must show up this soon, else the camera has none. */
+        const val SHOT_FLAG_WAIT_MS = 1_000L
+        /** After a single shot, the longest wait for the card write before stopliveview. */
+        const val SHOT_WRITE_MAX_MS = 3_000L
         /** Drive modes containing this are the camera's self-timer modes. */
         const val SELF_TIMER = "selftimer"
         /** Movie exposure mode (P/A/S/M): the movie counterpart of takemode. */

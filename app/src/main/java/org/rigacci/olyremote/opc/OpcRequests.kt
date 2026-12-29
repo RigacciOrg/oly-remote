@@ -48,12 +48,29 @@ object OpcRequests {
     }
 
     /**
-     * Read timeout for starttake: twice the exposure (noise reduction can double it)
-     * plus 10 s, at least 10 s. Unknown exposure: as for 60 s.
+     * Read timeout for starttake, which replies only after AF, exposure and noise
+     * reduction (captured: 8.75 s for 4"): twice the exposure (noise reduction can
+     * double it) plus 10 s, at least 10 s, plus [shutterDelayMs], the anti-shock
+     * delay before the exposure. Unknown exposure: as for 60 s.
      */
-    fun startTakeTimeoutMs(shutSpeed: String?): Int {
+    fun startTakeTimeoutMs(shutSpeed: String?, shutterDelayMs: Int = 0): Int {
         val s = exposureSeconds(shutSpeed) ?: 60.0
-        return maxOf(10_000, (2 * s * 1000 + 10_000).toInt())
+        return maxOf(10_000, (2 * s * 1000 + 10_000).toInt()) + shutterDelayMs.coerceAtLeast(0)
+    }
+
+    /**
+     * Anti-shock delay of a drive mode, ms: lowvibtime for the lowvib-* modes,
+     * SilentTime for the silent-* ones (desclist values 0 125 … 30000, -1 = off).
+     * [delayOf] reads a desclist value by property name.
+     */
+    fun shutterDelayMs(driveMode: String?, delayOf: (String) -> String?): Int {
+        val prop = when {
+            driveMode == null -> return 0
+            driveMode.startsWith("lowvib") -> "lowvibtime"
+            driveMode.startsWith("silent") -> "SilentTime"
+            else -> return 0
+        }
+        return delayOf(prop)?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0
     }
 
     fun startLiveView(port: Int) = "exec_takemisc.cgi?com=startliveview&port=$port"

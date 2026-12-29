@@ -317,8 +317,9 @@ stream silent all the while. So the reply is what ends the wait; the stream has
 nothing to tell before it. The calculated time is only the reply's timeout (see
 Shutter).
 
-After the reply the stream resumes with the `mntmediainfo` "writing" bit (0x20)
-set until the card write ends (captured: 0.4–1.1 s). OI.Share sends
+About 0.3 s after the reply the stream resumes, with the `mntmediainfo`
+"writing" bit (0x20) set until the card write ends (captured: 0.4–0.5 s; the
+shot counter `maxtakenum` drops on the same frame). OI.Share sends
 `stopliveview` only after that, and so does the app, for every single shot and
 tap-to-shot: it waits for the bit to clear, at most 3 s; if no frame shows the
 bit within 1 s (a camera without it) it goes on at once.

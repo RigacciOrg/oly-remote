@@ -56,6 +56,7 @@ object PropertyLabels {
         35 to Wb("Fluorescent", R.drawable.ic_white_balance_fluorescent),
         36 to Wb("Fluorescent", R.drawable.ic_white_balance_fluorescent),
         48 to Wb("Incandescent", R.drawable.ic_white_balance_incandescent),
+        64 to Wb("Underwater", R.drawable.ic_white_balance_underwater),   // 0x40: E-M10 Mark II RTP dump
         67 to Wb("Underwater", R.drawable.ic_white_balance_underwater),
         256 to Wb("One Touch WB 1", R.drawable.ic_white_balance_one_touch_wb_1),
         257 to Wb("One Touch WB 2", R.drawable.ic_white_balance_one_touch_wb_2),

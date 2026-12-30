@@ -350,6 +350,16 @@ stream silent all the while. So the reply is what ends the wait; the stream has
 nothing to tell before it. The calculated time is only the reply's timeout (see
 Shutter).
 
+The exposure for that timeout is the longer of the desclist `shutspeedvalue` and
+the stream's current speed (RTP #8). In P, A, iAuto … the camera picks the speed
+and the desclist keeps the S/M setting (captured: `250` while A exposed 8", so
+the reply was given up after 10 s); there 25% is added, as the camera may meter
+again while focusing. If the reply still times out, the app sends nothing more
+(the camera answers nothing else meanwhile) and waits, as long again (at least
+20 s), for the stream to show the writing flag set and cleared, or without the
+flag for frames to come back; then `stopliveview`, `getrecview` and the preview
+as usual. Only if neither shows up: "Photo not taken" and back to Live View.
+
 About 0.3 s after the reply the stream resumes, with the `mntmediainfo`
 "writing" bit (0x20) set until the card write ends (captured: 0.4–0.5 s; the
 shot counter `maxtakenum` drops on the same frame). OI.Share sends
@@ -494,8 +504,8 @@ will do, or blue while a preview is shown. Its mode comes from `takemode` and
   sequence runs and the app returns to the menu.
 - **Leaving Live View** while recording, during a burst or a Live Bulb / Live Time sends
   `stopmovietake` or `stoptake` before the usual stop sequence.
-- **Timeouts:** `starttake` 2 × exposure + 10 s (from `shutspeedvalue`; unknown =
-  as for 60 s), plus the anti-shock delay before the exposure: `lowvibtime` with a
+- **Timeouts:** `starttake` 2 × exposure + 10 s (noise reduction can take as long
+  as the exposure; unknown = as for 60 s), plus the anti-shock delay before the exposure: `lowvibtime` with a
   `lowvib-*` drive mode, `SilentTime` with a `silent-*` one (desclist, ms; -1 =
   off), up to 30 s. `stoptake` and `stopmovietake` 60 s, `getrecview` 30 s,
   `startmovietake` 10 s, other commands 5 s. The stream watchdog is paused while

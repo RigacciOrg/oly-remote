@@ -49,6 +49,16 @@ fun main(args: Array<String>) {
         OpcRequests.shutterDelayMs("lowvib-normal") { null } == 0 && OpcRequests.shutterDelayMs(null) { "500" } == 0)
     check("4\" with 30 s anti-shock -> 48 s", OpcRequests.startTakeTimeoutMs("4\"", 30_000) == 48_000)
 
+    println("Exposure for the starttake timeout: setting vs the stream's speed")
+    val aMode = OpcRequests.takeExposureSeconds("250", "8\"", "A")
+    check("A: desclist 250, stream 8\" -> 8 s + 25% = 10 s", aMode == 10.0, aMode)
+    check("  -> timeout 30 s (was 10 s)", OpcRequests.startTakeTimeoutMsFor(aMode) == 30_000, OpcRequests.startTakeTimeoutMsFor(aMode))
+    check("M: the set speed, no margin", OpcRequests.takeExposureSeconds("8\"", "8\"", "M") == 8.0)
+    check("S: the longer of setting and reading", OpcRequests.takeExposureSeconds("4\"", "2\"", "S") == 4.0)
+    check("no reading yet: the setting", OpcRequests.takeExposureSeconds("2\"", null, "M") == 2.0)
+    check("live modes: unknown (as 60 s)", OpcRequests.takeExposureSeconds("livebulb", "livebulb", "M") == null &&
+        OpcRequests.startTakeTimeoutMsFor(null) == 130_000)
+
     println("1. single shot, preview, back to Live View")
     run {
         val cam = FakeCamera(frames = 1000); val rec = Recorder(); val s = shooting(cam, rec)
@@ -105,6 +115,29 @@ fun main(args: Array<String>) {
         check("preview shown", waitUntil(8_000) { s.phase == Phase.PREVIEW })
         val wait = cam.stopLiveViewAt - t0
         check("stopliveview about 3 s after the shot", wait in 3_000..4_000, wait)
+        s.stop(); rec.closed.await(10, TimeUnit.SECONDS); cam.shutdown()
+    }
+
+    println("1e. starttake replies after its 15 s timeout (17 s): wait, then the preview")
+    run {
+        val cam = FakeCamera(frames = 1000, startTakeDelayMs = 17_000, shotWriteMs = 500); val rec = Recorder(); val s = shooting(cam, rec)
+        s.start(); rec.live.await(10, TimeUnit.SECONDS)
+        s.takePicture()
+        check("preview shown after all", waitUntil(40_000) { s.phase == Phase.PREVIEW }, s.phase)
+        check("getrecview sent", cam.requests.any { it.contains("getrecview") })
+        check("stopliveview only after the write", cam.writingClearedAt in 1..cam.stopLiveViewAt,
+            "cleared ${cam.writingClearedAt} stop ${cam.stopLiveViewAt}")
+        check("no 'Photo not taken' warning", rec.events.none { it.startsWith("warn Photo not taken") }, rec.events)
+        s.stop(); rec.closed.await(10, TimeUnit.SECONDS); cam.shutdown()
+    }
+
+    println("1f. the same, camera without the writing flag: preview once frames come back")
+    run {
+        val cam = FakeCamera(frames = 1000, startTakeDelayMs = 17_000, bulbFlag = false); val rec = Recorder(); val s = shooting(cam, rec)
+        s.start(); rec.live.await(10, TimeUnit.SECONDS)
+        s.takePicture()
+        check("preview shown after all", waitUntil(40_000) { s.phase == Phase.PREVIEW }, s.phase)
+        check("no 'Photo not taken' warning", rec.events.none { it.startsWith("warn Photo not taken") }, rec.events)
         s.stop(); rec.closed.await(10, TimeUnit.SECONDS); cam.shutdown()
     }
 

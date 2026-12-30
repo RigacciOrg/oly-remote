@@ -3,6 +3,7 @@ package org.rigacci.olyremote.opc
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.net.SocketAddress
+import java.net.SocketTimeoutException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -384,12 +385,44 @@ class LiveViewSession(
         writingSeen = false
         val failure = startTake(upperLimit = null, point = point)
         if (failure != null) {
+            if (takeTimedOut && awaitLateShot()) {
+                OpcLog.w("starttake: no reply within ${lastTakeTimeoutMs} ms, but the camera saved a photo; fetching the preview")
+                showRecView()
+                return
+            }
             listener.onWarning("Photo not taken: $failure")
             restartLiveView()
             return
         }
         awaitShotWritten(System.currentTimeMillis())
         showRecView()
+    }
+
+    /**
+     * starttake timed out: the camera may still be exposing or doing noise
+     * reduction (it answers nothing else meanwhile, so the app sends nothing). It
+     * is done when the stream shows the writing flag set and cleared again; without
+     * the flag, when frames come back after the silence. True when one of the two
+     * is seen within the same timeout again, at least [LATE_SHOT_MIN_WAIT_MS].
+     */
+    private fun awaitLateShot(): Boolean {
+        val since = System.currentTimeMillis()
+        val deadline = since + maxOf(lastTakeTimeoutMs.toLong(), LATE_SHOT_MIN_WAIT_MS)
+        // Silent now (the usual case): any frame from now on means it is back.
+        val silent = since - lastFrameAt > BULB_SILENCE_MS
+        var resumedAt = 0L
+        while (!cancelRequested && !closed.get()) {
+            val now = System.currentTimeMillis()
+            if (writingSeen && !mediaWriting) return true
+            val resumed = if (silent) lastFrameAt > since else silenceEndedAt > since
+            if (!writingSeen && resumed) {
+                if (resumedAt == 0L) resumedAt = now
+                if (now - resumedAt >= SHOT_FLAG_WAIT_MS) return true   // frames back, no flag: a camera without it
+            }
+            if (now >= deadline) return false
+            Thread.sleep(50)
+        }
+        return false
     }
 
     /**
@@ -567,7 +600,10 @@ class LiveViewSession(
     /** starttake; null if the camera answered <take>ok</take>, else what went wrong. */
     private fun startTake(upperLimit: Int?, point: String? = null, exposureMin: String? = null): String? {
         val delay = OpcRequests.shutterDelayMs(props[DRIVE_MODE]?.value) { props[it]?.value }
-        val timeout = OpcRequests.startTakeTimeoutMs(props["shutspeedvalue"]?.value, delay)
+        val exposure = OpcRequests.takeExposureSeconds(props[SHUT_SPEED]?.value, liveShutSpeed, takeMode)
+        val timeout = OpcRequests.startTakeTimeoutMsFor(exposure, delay)
+        takeTimedOut = false
+        lastTakeTimeoutMs = timeout
         return try {
             val r = http.get(OpcRequests.startTake(upperLimit, point, exposureMin), timeout).requireOk()
             val response = try { parseXml(r.command, r.body, "response") } catch (e: OpcException) { null }
@@ -576,6 +612,7 @@ class LiveViewSession(
             val take = response?.childText("take")
             if (take == "ok") null else "the camera answered take=${take ?: "(missing)"}"
         } catch (e: OpcException) {
+            takeTimedOut = e.cause is SocketTimeoutException
             e.message ?: e.toString()
         }
     }
@@ -646,6 +683,11 @@ class LiveViewSession(
     /** When frames came back after a silence of [BULB_SILENCE_MS]. */
     @Volatile private var silenceEndedAt = 0L
     private var bulbStartedAt = 0L
+    /** The stream's current shutter speed (ID 8), e.g. 8" chosen by the camera in A. */
+    @Volatile private var liveShutSpeed: String? = null
+    /** The last starttake timed out (read timeout), and the timeout it had. */
+    @Volatile private var takeTimedOut = false
+    @Volatile private var lastTakeTimeoutMs = 0
     /** Live Composite: the speed that cancels a held reference when the session ends in COMP_READY. */
     @Volatile private var compAbortSpeed = "livebulb"
 
@@ -681,6 +723,7 @@ class LiveViewSession(
             }
             if (info != null) {
                 info.mediaWriting?.let { w -> mediaWriting = w; if (w) writingSeen = true }
+                info.shutSpeed?.current?.let { liveShutSpeed = it }   // for the starttake timeout
                 listener.onLiveInfo(info)
             }
         }
@@ -941,6 +984,8 @@ class LiveViewSession(
         const val BULB_SILENCE_MS = 1_500L
         /** After a single shot, the writing flag must show up this soon, else the camera has none. */
         const val SHOT_FLAG_WAIT_MS = 1_000L
+        /** starttake timed out: the shortest wait for the camera to finish the shot anyway. */
+        const val LATE_SHOT_MIN_WAIT_MS = 20_000L
         /** After a single shot, the longest wait for the card write before stopliveview. */
         const val SHOT_WRITE_MAX_MS = 3_000L
         /** Drive modes containing this are the camera's self-timer modes. */

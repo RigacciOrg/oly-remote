@@ -53,10 +53,30 @@ object OpcRequests {
      * double it) plus 10 s, at least 10 s, plus [shutterDelayMs], the anti-shock
      * delay before the exposure. Unknown exposure: as for 60 s.
      */
-    fun startTakeTimeoutMs(shutSpeed: String?, shutterDelayMs: Int = 0): Int {
-        val s = exposureSeconds(shutSpeed) ?: 60.0
+    fun startTakeTimeoutMs(shutSpeed: String?, shutterDelayMs: Int = 0): Int =
+        startTakeTimeoutMsFor(exposureSeconds(shutSpeed), shutterDelayMs)
+
+    /** As [startTakeTimeoutMs], from an exposure in seconds (null: as for 60 s). */
+    fun startTakeTimeoutMsFor(exposureS: Double?, shutterDelayMs: Int = 0): Int {
+        val s = exposureS ?: 60.0
         return maxOf(10_000, (2 * s * 1000 + 10_000).toInt()) + shutterDelayMs.coerceAtLeast(0)
     }
+
+    /**
+     * The exposure a starttake will take, s: the longer of the desclist setting and
+     * the stream's current speed ([reading], ID 8). In P, A, iAuto … the camera picks
+     * the speed itself (the desclist keeps the S/M setting: 250 while A exposed 8"),
+     * and it may meter again when focusing: +[AUTO_SPEED_MARGIN]. Live modes and
+     * unknown: null.
+     */
+    fun takeExposureSeconds(setting: String?, reading: String?, takeMode: String?): Double? {
+        val e = listOfNotNull(exposureSeconds(setting), exposureSeconds(reading)).maxOrNull() ?: return null
+        return if (takeMode in SET_SPEED_MODES) e else e * AUTO_SPEED_MARGIN
+    }
+
+    /** Take modes in which the shutter speed is the one set. */
+    val SET_SPEED_MODES = setOf("S", "M")
+    const val AUTO_SPEED_MARGIN = 1.25
 
     /**
      * Anti-shock delay of a drive mode, ms: lowvibtime for the lowvib-* modes,

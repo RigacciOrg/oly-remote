@@ -27,7 +27,8 @@ class FakeCamera(
     val bulbProcessMs: Long = 0,         // Live Bulb: stream silent this long after stoptake
     val bulbFlag: Boolean = true,        // Live Bulb: report mntmediainfo "writing" (ID 3)
     val shotWriteMs: Long = 300,
-    val expNum: Int? = null,             // Live Composite: stoptake replies <expnum>         // single shot: "writing" this long after the starttake reply
+    val expNum: Int? = null,             // Live Composite: stoptake replies <expnum>
+    val startTakeDelayMs: Long = 0,      // single shot: starttake replies this late (stream silent meanwhile)         // single shot: "writing" this long after the starttake reply
     stopTakeFailures: Int = 0,           // reply 500 to this many stoptake requests
     val stopMovieDelayMs: Long = 0,      // stopmovietake replies after this long
     val recViewIsJpeg: Boolean = true,
@@ -86,6 +87,10 @@ class FakeCamera(
             if (req.startsWith("exec_takemotion.cgi?com=starttake") && req.contains("exposuremin=")) {
                 bulbActive = true; writing = true
             } else if (req.startsWith("exec_takemotion.cgi?com=starttake") && !req.contains("upperlimit=") && shotWriteMs > 0) {
+                if (startTakeDelayMs > 0) {              // long exposure + noise reduction: no frames, no reply
+                    pauseUntil = System.currentTimeMillis() + startTakeDelayMs
+                    Thread.sleep(startTakeDelayMs)
+                }
                 writing = true                           // single shot: card write after the reply
                 writingClearedAt = 0L
                 Thread {

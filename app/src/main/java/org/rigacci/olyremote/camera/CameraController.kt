@@ -8,6 +8,9 @@ import android.graphics.Bitmap
  */
 class LiveImage(val bitmap: Bitmap, val number: Long)
 
+/** Live Composite: waiting for the first press, taking the reference, ready, compositing. */
+enum class LiveCompStage { IDLE, REFERENCE, READY, COMPOSITING }
+
 /** What a press of the shutter does. */
 enum class ShutterKind {
     /** Red, ic_mode_photo: one photo on release. */
@@ -20,6 +23,11 @@ enum class ShutterKind {
     BULB,
     /** Red, ic_letter_upper_t (ic_square while exposing): Live Time, a press starts, the next stops. */
     TIME,
+    /**
+     * Red, ic_letter_upper_c (ic_square while compositing): Live Composite. First
+     * press: the reference image; second: compositing starts; third: it stops.
+     */
+    COMP,
     /** Blue, ic_eye_slash_solid: closes the preview of the last shot. */
     PREVIEW,
 }
@@ -95,6 +103,15 @@ interface CameraController {
 
     /** Back during the self-timer countdown: stop it, as a second shutter press does. */
     fun cancelSelfTimer() {}
+
+    /** Where a Live Composite is (shown over the frame, decides Back); null = speed not livecomp. */
+    val liveCompStage: LiveCompStage? get() = null
+
+    /** Back in [LiveCompStage.READY]: drop the reference (another speed, then livecomp again). */
+    fun abortLiveComp() {}
+
+    /** Back in [LiveCompStage.COMPOSITING]: stop it, as the third shutter press does. */
+    fun stopLiveComp() {}
 
     /**
      * Seconds left in the app's self-timer countdown, or null. While it runs only

@@ -64,6 +64,7 @@ import org.rigacci.olyremote.R
 import org.rigacci.olyremote.camera.CameraController
 import org.rigacci.olyremote.camera.CameraProperty
 import org.rigacci.olyremote.camera.LabelPart
+import org.rigacci.olyremote.camera.LiveCompStage
 import org.rigacci.olyremote.camera.NormRect
 import org.rigacci.olyremote.camera.StreamInfo
 import org.rigacci.olyremote.camera.ShutterKind
@@ -127,11 +128,18 @@ fun LiveViewScreen(controller: CameraController, grid: GridOptions = GridOptions
     val recording = controller.recordingStartedAt != null
     val bulbExposing = controller.bulbStartedAt != null
     val previewShown = controller.previewImage != null
-    BackHandler(enabled = zoomOpen || counting || recording || bulbExposing || previewShown) {
+    // Live Composite: Back drops a held reference, or stops the compositing; ignored
+    // while the reference is being taken.
+    val comp = controller.liveCompStage
+    val compBusy = comp == LiveCompStage.REFERENCE || comp == LiveCompStage.READY || comp == LiveCompStage.COMPOSITING
+    BackHandler(enabled = zoomOpen || counting || recording || bulbExposing || previewShown || compBusy) {
         when {
             zoomOpen -> { controller.zoomStop(); open = null }
             counting -> controller.cancelSelfTimer()
             recording -> Toast.makeText(context, R.string.back_stop_recording, Toast.LENGTH_SHORT).show()
+            comp == LiveCompStage.READY -> controller.abortLiveComp()
+            comp == LiveCompStage.COMPOSITING -> controller.stopLiveComp()
+            comp == LiveCompStage.REFERENCE -> {}
             bulbExposing -> Toast.makeText(
                 context,
                 if (controller.shutter.kind == ShutterKind.TIME) R.string.back_stop_exposure else R.string.back_release_shutter,
@@ -649,6 +657,7 @@ private fun shutterKindIcon(s: ShutterState): Int = when (s.kind) {
     ShutterKind.BURST -> R.drawable.ic_shooting_sequential
     ShutterKind.BULB -> R.drawable.ic_letter_upper_b
     ShutterKind.TIME -> if (s.exposing) R.drawable.ic_square else R.drawable.ic_letter_upper_t
+    ShutterKind.COMP -> if (s.exposing) R.drawable.ic_square else R.drawable.ic_letter_upper_c
     ShutterKind.MOVIE -> if (s.recording) R.drawable.ic_square else R.drawable.ic_mode_video
     ShutterKind.PREVIEW -> R.drawable.ic_eye_slash_solid
 }
@@ -701,7 +710,7 @@ private fun InfoStrip(controller: CameraController) {
             val bulb = controller.bulbStartedAt
             when {
                 since != null -> RecTimer(since)
-                bulb != null -> RecTimer(bulb, R.string.lv_exposure_timer, Color.White)   // Live Bulb / Live Time
+                bulb != null -> RecTimer(bulb, R.string.lv_exposure_timer)   // Live Bulb / Time / Composite, red
                 movie -> InfoText(info.maxRecSeconds?.let { s ->
                     stringResource(R.string.lv_max_rec, s / 3600, s % 3600 / 60, s % 60)
                 } ?: "")

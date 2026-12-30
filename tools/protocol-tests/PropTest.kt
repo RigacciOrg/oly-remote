@@ -387,6 +387,81 @@ fun main(args: Array<String>) {
         cam.shutdown()
     }
 
+    val COMP_START = "exec_takemotion.cgi?com=starttake&exposuremin=180"
+    val SET_SPEED = SET + "shutspeedvalue"
+
+    println("26. Live Composite: reference, start, stop (expnum), preview after the writing flag")
+    run {
+        val cam = FakeCamera(frames = 1000, bulbProcessMs = 800, expNum = 39); val rec = Recorder(); val s = shooting(cam, rec)
+        s.start(); rec.live.await(10, TimeUnit.SECONDS)
+        s.startCompReference("10\"")
+        check("ready", waitUntil { s.phase == Phase.COMP_READY })
+        check("phases: reference, then ready", rec.phases.takeLast(2) == listOf(Phase.COMP_REFERENCE, Phase.COMP_READY), rec.phases)
+        check("starttake&exposuremin=180 (not bulbtimelimit)", sent(cam) == listOf(COMP_START), sent(cam))
+        s.startComposite()
+        check("compositing", waitUntil { s.phase == Phase.BULB })
+        Thread.sleep(400)
+        check("the same starttake again, stream still running", sent(cam) == listOf(COMP_START, COMP_START), sent(cam))
+        s.stopBulb()
+        check("preview", waitUntil { s.phase == Phase.PREVIEW })
+        check("stoptake, stopliveview, getrecview", sent(cam).drop(2).take(3) ==
+            listOf(STOP_TAKE, "exec_takemisc.cgi?com=stopliveview", "exec_takemisc.cgi?com=getrecview"), sent(cam))
+        check("expnum reported", "composite 39" in rec.events, rec.events)
+        check("waited for the write", cam.writingClearedAt in 1..cam.stopLiveViewAt)
+        s.stop(); rec.closed.await(10, TimeUnit.SECONDS); cam.shutdown()
+    }
+
+    println("27. Live Composite ready, Back: the earlier speed, then livecomp again; nothing saved")
+    run {
+        val cam = FakeCamera(frames = 1000); val rec = Recorder(); val s = shooting(cam, rec)
+        s.start(); rec.live.await(10, TimeUnit.SECONDS)
+        s.startCompReference("10\""); waitUntil { s.phase == Phase.COMP_READY }
+        val bodies = cam.postBodies.size
+        s.abortComposite("10\"")
+        check("back in Live View", waitUntil { s.phase == Phase.LIVE && cam.requests.last().contains("desclist") })
+        check("set speed twice, then desclist", sent(cam).drop(1) == listOf(SET_SPEED, SET_SPEED, DESC), sent(cam))
+        check("10\", then livecomp", cam.postBodies.drop(bodies).map { bodyOf(it) } == listOf("10\"", "livecomp"),
+            cam.postBodies.map { bodyOf(it) })
+        check("no stoptake, no getrecview", sent(cam).none { it.contains("stoptake") || it.contains("getrecview") })
+        s.stop(); rec.closed.await(10, TimeUnit.SECONDS); cam.shutdown()
+    }
+
+    println("28. Live Composite ready: aperture keeps the reference, another speed drops it")
+    run {
+        val cam = FakeCamera(frames = 1000); val rec = Recorder(); val s = shooting(cam, rec)
+        s.start(); rec.live.await(10, TimeUnit.SECONDS)
+        s.startCompReference("10\""); waitUntil { s.phase == Phase.COMP_READY }
+        s.setProp("focalvalue", "8.0"); settle(cam)
+        check("still ready after focalvalue", s.phase == Phase.COMP_READY, s.phase)
+        s.setProp("shutspeedvalue", "4\""); settle(cam)
+        check("Live View after another speed", waitUntil { s.phase == Phase.LIVE }, s.phase)
+        s.stop(); rec.closed.await(10, TimeUnit.SECONDS); cam.shutdown()
+    }
+
+    println("29. Live Composite ready: tap-to-focus works")
+    run {
+        val cam = FakeCamera(frames = 1000); val rec = Recorder(); val s = shooting(cam, rec)
+        s.start(); rec.live.await(10, TimeUnit.SECONDS)
+        s.startCompReference("10\""); waitUntil { s.phase == Phase.COMP_READY }
+        s.assignAfFrame("0320x0240"); settle(cam)
+        check("assignafframe sent", sent(cam).any { it.startsWith("exec_takemotion.cgi?com=assignafframe") }, sent(cam))
+        s.stop(); rec.closed.await(10, TimeUnit.SECONDS); cam.shutdown()
+    }
+
+    println("30. Live Composite: leaving when ready drops the reference (no stoptake)")
+    run {
+        val cam = FakeCamera(frames = 1000); val rec = Recorder(); val s = shooting(cam, rec)
+        s.start(); rec.live.await(10, TimeUnit.SECONDS)
+        s.startCompReference("10\""); waitUntil { s.phase == Phase.COMP_READY }; settle(cam)
+        val n = cam.requests.size; val bodies = cam.postBodies.size
+        s.stop(); rec.closed.await(10, TimeUnit.SECONDS)
+        check("releaseafframe?, set speed twice, then stopliveview", cam.requests.drop(n).filter { !it.contains("releaseafframe") }.take(3) ==
+            listOf(SET_SPEED, SET_SPEED, "exec_takemisc.cgi?com=stopliveview"), cam.requests.drop(n))
+        check("10\", then livecomp", cam.postBodies.drop(bodies).map { bodyOf(it) } == listOf("10\"", "livecomp"))
+        check("no stoptake", cam.requests.drop(n).none { it.contains("stoptake") })
+        cam.shutdown()
+    }
+
     println(if (failures == 0) "ALL PASSED" else "$failures FAILED")
     if (failures != 0) System.exit(1)
 }

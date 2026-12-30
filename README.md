@@ -110,8 +110,8 @@ it, and a row of primary buttons at the bottom.
   sends `starttake&point=…` and continues like the shutter (preview of the shot);
   in a continuous drive mode, holding the finger shoots a burst
   (`starttake&point=…&upperlimit=N`, as the command list nests it) and lifting it
-  sends `stoptake`. Off with Live Bulb and Live Time (as in OI.Share); Live Comp
-  and the camera's own self-timer modes are blocked with the shutter's toast. The AF part of the reply is stored for the preview (later).
+  sends `stoptake`. Off with Live Bulb, Live Time and Live Composite (as in
+  OI.Share); the camera's own self-timer modes are blocked with the shutter's toast. The AF part of the reply is stored for the preview (later).
 - **Coordinates:** taps are normalized to the image and scaled to `lvqty`
   (e.g. 640×480), as four-digit numbers. Only taps inside `touchactiveframe`
   (desclist, e.g. `0096-0072_0448x0336`) count; while a touch mode is on it is
@@ -260,7 +260,7 @@ wire the two are the same (as captured from OI.Share):
 - **Start** (Bulb: press; Time: first press):
   `starttake&exposuremin=<bulbtimelimit>`. The reply comes at once. Live View
   keeps running at about 2 frames/s, the picture building up as on the camera;
-  "Exposure: MM:SS" counts in the info strip. Other controls are disabled.
+  "Exposure: MM:SS" counts in the info strip, in red. Other controls are disabled.
 - **Screen updates:** the stream's `liveaddinfo` (ID 15) reads
   `0018 000N 01f4 0000`: at most 24 updates, N so far, one every 500 ms. After
   the last one (about 12 s) the camera stops sending frames, but the exposure
@@ -279,6 +279,39 @@ wire the two are the same (as captured from OI.Share):
 - No self-timer (its drive entries are hidden) and no tap-to-shot in these
   modes. Back during the exposure is ignored: "Release the shutter first" (Bulb)
   or "Stop the exposure first" (Time).
+
+## Live Composite
+
+With the Speed widget on `livecomp` (**C**) the shutter shows a **C** and takes
+three presses, as on the camera (captured from OI.Share). Its messages are shown
+over the frame:
+
+| Stage | Over the frame | A press does |
+|---|---|---|
+| Idle | "Press shutter button once to prepare for composite shooting" | `starttake&exposuremin=180` (OI.Share sends the camera's 3 h limit, not `bulbtimelimit`): the reference image |
+| Reference | "Taking the reference image…", frame darkened | — (reply `take ok`, `affocus none` after ~1.3 s; no AF) |
+| Ready | "Ready for composite shooting." | the same `starttake` again: AF, then compositing |
+| Compositing | — (Live View updates once per composited exposure; "Exposure: MM:SS") | `stoptake`: its reply (after the last exposure, ~3 s) carries `<expnum>` |
+
+- **After the stop:** "Processing…" until the `mntmediainfo` writing bit clears
+  (~1.5 s after the reply), then `stopliveview`, `getrecview` and the preview,
+  with a toast "Live Composite: 39 exposures".
+- **Ready:** the stream's `nrimage` (ID 20) is `0001 0000` while the camera holds
+  the reference. Aperture and white balance can still be changed, and
+  tap-to-focus works; the Speed widget too, but any other speed drops the
+  reference (that is how OI.Share cancels: the camera saves nothing). ISO and the
+  other widgets are disabled (in OI.Share an ISO change also cancels it).
+- **Back when ready:** the app sets the last plain speed (or `livebulb` if none
+  is known), then `livecomp` again: back to Idle. Leaving Live View when ready
+  does the same; while compositing it sends `stoptake`.
+- **Limits:** the app stops by itself one second before 180 minutes. No
+  self-timer, no tap-to-shot; the touch-AF button is enabled only when ready
+  (in Idle it is off, and a point set before is released; while the reference
+  is taken and while compositing it is disabled). The idle message also shows
+  when Live View starts with the camera already on `livecomp`, and after each
+  composite.
+- Selecting `livecomp` the camera forces `noisereduction` to `on`; it also sets
+  the stream's exposure warning, which the info strip shows as reported.
 
 ## Self-timer
 
@@ -345,6 +378,9 @@ bit within 1 s (a camera without it) it goes on at once.
   | Recording a movie  | ignored: toast "Stop recording first"        |
   | Live Bulb exposing | ignored: toast "Release the shutter first"   |
   | Live Time exposing | ignored: toast "Stop the exposure first"     |
+  | Live Composite: reference | ignored                               |
+  | Live Composite ready | drops the reference (see Live Composite)   |
+  | Live Composite running | stops it (as the third press)            |
   | Anything else      | leaves Live View, back to the main menu      |
 
 ## Power zoom
@@ -364,7 +400,9 @@ The Zoom button opens a wide panel above it: **−** · zoom level · **+**.
   it (with `×N` while the digital teleconverter is on). − greys out at the wide
   end, + at the tele end.
 - Usable in Live View (not while recording: the camera answers `ctrlzoom` with
-  HTTP 520 `<errorcode>1004</errorcode>`), with a motorized zoom (zoominfo flag
+  HTTP 520 `<errorcode>1004</errorcode>`), not while a green touch AF frame is
+  shown (the camera ignores `ctrlzoom` while it holds an `assignafframe` point;
+  turning touch AF off releases it), with a motorized zoom (zoominfo flag
   bit 0), a known range, and `ctrlzoom` in the command list; otherwise the Zoom
   button only shows the focal length.
 - The panel is not modal: a tap outside closes it and also reaches what's
@@ -396,6 +434,7 @@ while shooting). Framesize (ID 1) changes every frame and is skipped.
 | 17  | focusinfo        | 0 `S-AF`, 1 `C-AF`, 2 and 7 `MF`                         |
 | 18  | zoominfo         | flags (bit 0 = motorized), wide, current, tele, digital  |
 | 19  | maxmovietime     | first 32-bit word, seconds (ID 106 if 19 is absent)      |
+| 20  | nrimage          | `0001 0000` while Live Composite holds its reference image (debug log) |
 
 - **Widgets** keep a *setting* (the user's pick or the desclist's value: commands
   and list centring use it) and the camera's *reading*, which the button and the
@@ -462,7 +501,7 @@ will do, or blue while a preview is shown. Its mode comes from `takemode` and
   `startmovietake` 10 s, other commands 5 s. The stream watchdog is paused while
   the camera is shooting, saving or exposing.
 - **Not available yet** (dimmed; a tap shows a short toast): the
-  `livecomp` shutter speed, until its OI.Share behaviour is captured, and the camera's own self-timer modes if the camera is
+  camera's own self-timer modes if the camera is
   set to one anyway. Also dimmed if the camera lacks the commands
   (`stoptake` for burst, `startmovietake`/`stopmovietake` for movie); without
   `getrecview` there is no preview.
@@ -656,7 +695,6 @@ bumpBuild`, `bumpVersion` or `bumpMajor` as a separate command before building.
 ## Next step
 
 - Show the AF result on the preview of the shot (stored from `afframeinfo`).
-- The shutter with Live Comp, once its OI.Share behaviour is captured.
 
 ## License
 

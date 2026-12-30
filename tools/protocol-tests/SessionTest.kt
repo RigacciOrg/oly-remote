@@ -26,7 +26,8 @@ class FakeCamera(
     val releaseAfStatus: Int = 200,      // HTTP status of releaseafframe
     val bulbProcessMs: Long = 0,         // Live Bulb: stream silent this long after stoptake
     val bulbFlag: Boolean = true,        // Live Bulb: report mntmediainfo "writing" (ID 3)
-    val shotWriteMs: Long = 300,         // single shot: "writing" this long after the starttake reply
+    val shotWriteMs: Long = 300,
+    val expNum: Int? = null,             // Live Composite: stoptake replies <expnum>         // single shot: "writing" this long after the starttake reply
     stopTakeFailures: Int = 0,           // reply 500 to this many stoptake requests
     val stopMovieDelayMs: Long = 0,      // stopmovietake replies after this long
     val recViewIsJpeg: Boolean = true,
@@ -148,7 +149,8 @@ class FakeCamera(
                     "text/xml" to ("<?xml version=\"1.0\"?><response><take>" + (if (takeOk) "ok" else "ng") +
                         "</take><affocus>none</affocus></response>").toByteArray()
                 cgi == "exec_takemotion.cgi" && req.contains("com=stoptake") ->
-                    "text/xml" to "<?xml version=\"1.0\"?><response></response>".toByteArray()
+                    "text/xml" to ("<?xml version=\"1.0\"?><response>" +
+                        (expNum?.let { "<expnum>$it</expnum>" } ?: "") + "</response>").toByteArray()
                 cgi == "exec_takemotion.cgi" && req.contains("stopmovietake") -> {
                     Thread.sleep(stopMovieDelayMs); "www/unknown" to ByteArray(0)
                 }
@@ -271,6 +273,7 @@ class Recorder : LiveViewSession.Listener {
     override fun onAfAssigned(result: AfResult) { events += "af $result" }
     override fun onAfReleaseFailed(message: String) { events += "afreleasefail" }
     override fun onShotAf(result: AfResult) { events += "shotaf $result" }
+    override fun onCompositeExposures(count: Int) { events += "composite $count" }
     override fun onSetPropNotApplied(propname: String, requested: String, actual: String?) {
         events += "notapplied $propname=$requested got $actual"
     }

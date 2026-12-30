@@ -77,12 +77,18 @@ class LiveInfo {
     var liveUpdate: LiveUpdateInfo? = null; internal set
     /** Seconds of movie that still fit on the card (ID 19, or ID 106 if 19 is absent). */
     var maxMovieSeconds: Long? = null; internal set
+    /**
+     * ID 20 nrimage: the camera holds a noise-reduction / reference image. Captured
+     * in Live Composite: `0001 0000` from the reference shot until the composite is
+     * saved (or the reference dropped), else 0.
+     */
+    var nrImage: Boolean? = null; internal set
 
     override fun toString() = listOfNotNull(
         afFrame?.let { "af=$it" }, mediaWriting?.let { "writing=$it" }, maxTakeNum?.let { "maxtakenum=$it" }, shutSpeed?.let { "speed=$it" },
         focal?.let { "focal=$it" }, expComp?.let { "expcomp=$it" }, wb?.let { "wb=$it" }, iso?.let { "iso=$it" },
         expWarning?.let { "warn=$it" }, focusMode?.let { "focus=$it" }, zoom?.let { "zoom=$it" },
-        liveUpdate?.let { "liveadd=$it" }, maxMovieSeconds?.let { "maxmovie=${it}s" },
+        liveUpdate?.let { "liveadd=$it" }, maxMovieSeconds?.let { "maxmovie=${it}s" }, nrImage?.let { "nrimage=$it" },
     ).joinToString(", ", "LiveInfo(", ")")
 }
 
@@ -161,6 +167,7 @@ class LiveInfoDecoder(
             17 -> if (words >= 1) out.focusMode = when (w(0)) { 0 -> "S-AF"; 1 -> "C-AF"; 2, 7 -> "MF"; else -> "" }
             18 -> if (words >= 5) out.zoom = ZoomInfo(
                 motorized = (w(0) and 1) != 0, wide = w(1), current = w(2), tele = w(3), digital = w(4))
+            20 -> if (words >= 1) out.nrImage = w(0) != 0
             ID_MAX_MOVIE_TIME -> if (words >= 2) out.maxMovieSeconds = dw(0).toLong() and 0xFFFFFFFFL
         }
     }
@@ -176,7 +183,7 @@ class LiveInfoDecoder(
         private val NAMES = arrayOfNulls<String>(MAX_ID + 1).also {
             it[2] = "afframeinfo"; it[3] = "mntmediainfo"; it[5] = "maxtakenum"; it[8] = "shutspeedvalue"; it[9] = "focalvalue"
             it[10] = "expcomp"; it[11] = "wbvalue"; it[12] = "isospeedvalue"; it[15] = "liveaddinfo"; it[16] = "expphotowarning"
-            it[17] = "focusinfo"; it[18] = "zoominfo"; it[19] = "maxmovietime"
+            it[17] = "focusinfo"; it[18] = "zoominfo"; it[19] = "maxmovietime"; it[20] = "nrimage"
         }
 
         private fun u8(b: ByteArray, i: Int) = b[i].toInt() and 0xFF

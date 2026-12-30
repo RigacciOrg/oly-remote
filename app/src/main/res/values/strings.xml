@@ -62,10 +62,17 @@
     <string name="lv_preview_bad">The preview image could not be shown</string>
     <string name="lv_rec_timer">Rec: %1$02d:%2$02d</string>
     <string name="shutter_selftimer">Shutter not available yet in self-timer drive modes</string>
-    <string name="shutter_live_comp">Shutter not available yet with Live Comp</string>
     <string name="lv_exposure_timer">Exposure: %1$02d:%2$02d</string>
     <string name="lv_display_paused">Display paused,\nexposure continues</string>
     <string name="lv_exposure_limit">Exposure limit reached (%1$d min)</string>
+    <!-- Live Composite: the camera's own messages, over the frame -->
+    <string name="lv_comp_idle">Press shutter button once\nto prepare for composite shooting</string>
+    <string name="lv_comp_reference">Taking the reference image…</string>
+    <string name="lv_comp_ready">Ready for composite shooting.</string>
+    <plurals name="lv_comp_exposures">
+        <item quantity="one">Live Composite: %1$d exposure</item>
+        <item quantity="other">Live Composite: %1$d exposures</item>
+    </plurals>
     <string name="lv_processing">Processing…</string>
     <string name="back_release_shutter">Release the shutter first</string>
     <string name="back_stop_exposure">Stop the exposure first</string>

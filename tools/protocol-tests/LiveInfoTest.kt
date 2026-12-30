@@ -66,6 +66,12 @@ fun main(args: Array<String>) {
     check("slowest/fastest still decoded", speedOf(0xfffe, 0xfffe)?.let { it.slowest == "60\"" && it.fastest == "4000" } == true)
     check("1/1 is still 1\"", speedOf(1, 1)?.current == "1\"", speedOf(1, 1))
 
+    println("nrimage (ID 20), captured in Live Composite: 0001 0000 while the reference is held")
+    val nr = LiveInfoDecoder()
+    check("held", nr.decode(header(field(20, 0x0001, 0x0000)))?.nrImage == true)
+    check("dropped", nr.decode(header(field(20, 0x0000, 0x0000)))?.nrImage == false)
+    check("Live Composite liveaddinfo (2 words, zero): ignored", LiveInfoDecoder().decode(header(field(15, 0, 0)))?.liveUpdate == null)
+
     println("liveaddinfo (ID 15), captured in Live Time: 0018 000N 01f4 0000")
     val lt = LiveInfoDecoder()
     val first = lt.decode(header(field(15, 0x0018, 0x0001, 0x01f4, 0x0000)))?.liveUpdate

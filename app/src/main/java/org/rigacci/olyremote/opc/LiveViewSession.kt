@@ -40,7 +40,14 @@ class LiveViewSession(
     /** Pause between retries of the stop commands. */
     private val retryDelayMs: Long = 500,
 ) {
-    enum class Phase { IDLE, STARTING, LIVE, SHOOTING, BURST, BULB, PREVIEW, RECORDING, RESUMING, STOPPING, RECOVERING, CLOSED }
+    /**
+     * COMP_REFERENCE / COMP_READY: Live Composite, taking the reference image and
+     * then waiting for the second press; the compositing itself is BULB.
+     */
+    enum class Phase {
+        IDLE, STARTING, LIVE, SHOOTING, BURST, BULB, COMP_REFERENCE, COMP_READY,
+        PREVIEW, RECORDING, RESUMING, STOPPING, RECOVERING, CLOSED,
+    }
 
     interface Listener {
         /** Start sequence progress: step [step] of [total] is about to run. */
@@ -68,6 +75,8 @@ class LiveViewSession(
         fun onAfReleaseFailed(message: String) {}
         /** The AF part of a touch-shutter reply (starttake&point), for the preview later. */
         fun onShotAf(result: AfResult) {}
+        /** Live Composite ended: the stoptake reply's expnum, the exposures composited. */
+        fun onCompositeExposures(count: Int) {}
         /** The getrecview image of the shot just taken (JPEG bytes), shown until exitPreview. */
         fun onPreview(jpeg: ByteArray) {}
         /**
@@ -140,7 +149,7 @@ class LiveViewSession(
      * Tap-to-focus at [point] (lvqty pixels): assignafframe. The camera focuses,
      * then answers; [Listener.onAfAssigned] gets where the frame went.
      */
-    fun assignAfFrame(point: String) = action(Phase.LIVE) {
+    fun assignAfFrame(point: String) = action(AF_PHASES) {
         val r = try {
             http.get(OpcRequests.assignAfFrame(point), AF_TIMEOUT_MS).requireOk()
         } catch (e: CameraUnreachableException) {
@@ -185,6 +194,26 @@ class LiveViewSession(
     /** Live Bulb finger up / Live Time second press: stoptake, wait for the camera to finish, then the preview. */
     fun stopBulb() = action(Phase.BULB, ::runStopBulb)
 
+    /**
+     * Live Composite, first press: starttake&exposuremin=180 takes the reference
+     * image (no AF; captured: 1.3 s) -> COMP_READY. [abortSpeed]: the shutter speed
+     * that cancels it if the session ends in COMP_READY (see [abortComposite]).
+     */
+    fun startCompReference(abortSpeed: String) = action(Phase.LIVE) {
+        compAbortSpeed = abortSpeed
+        runCompReference()
+    }
+
+    /** Live Composite, second press: the same starttake again; AF, then compositing (BULB). */
+    fun startComposite() = action(Phase.COMP_READY, ::runStartComposite)
+
+    /**
+     * Live Composite ready, cancelled: OI.Share does it by setting another shutter
+     * speed (the camera drops the reference, nothing is saved). The app sets
+     * [speed], then livecomp again: back to the first press.
+     */
+    fun abortComposite(speed: String) = action(Phase.COMP_READY) { runAbortComposite(speed) }
+
     fun startMovie() = action(Phase.LIVE, ::runStartMovie)
 
     fun stopMovie() = action(Phase.RECORDING, ::runStopMovie)
@@ -196,7 +225,12 @@ class LiveViewSession(
      * A widget changed: set_camprop [propname]=[value], then a desclist (except
      * for [NO_DESCLIST]) so every widget reflects the camera. Only in LIVE.
      */
-    fun setProp(propname: String, value: String) = action(Phase.LIVE) { runSetProp(propname, value) }
+    fun setProp(propname: String, value: String) = action(PROP_PHASES) {
+        val ready = phase == Phase.COMP_READY
+        runSetProp(propname, value)
+        // Live Composite ready: another speed drops the reference (as in OI.Share).
+        if (ready && propname == SHUT_SPEED && phase == Phase.COMP_READY) setPhase(Phase.LIVE)
+    }
 
     /**
      * Power zoom, button pressed: telemove (or widemove). The lens keeps moving
@@ -239,9 +273,11 @@ class LiveViewSession(
         }
     }
 
-    private fun action(required: Phase, block: () -> Unit) {
+    private fun action(required: Phase, block: () -> Unit) = action(setOf(required), block)
+
+    private fun action(required: Set<Phase>, block: () -> Unit) {
         queue.execute {
-            if (closed.get() || cancelRequested || phase != required) return@execute
+            if (closed.get() || cancelRequested || phase !in required) return@execute
             try {
                 stopZoomIfMoving()
                 block()
@@ -418,9 +454,62 @@ class LiveViewSession(
     private fun runStopBulb() {
         setPhase(Phase.SHOOTING)
         val stoppedAt = System.currentTimeMillis()
-        retried(OpcRequests.STOP_TAKE, STOP_TAKE_TIMEOUT_MS)
+        val r = retried(OpcRequests.STOP_TAKE, STOP_TAKE_TIMEOUT_MS)
+        // Live Composite: the reply (after the last exposure, captured ~3 s) counts them.
+        val exposures = try { parseXml(r.command, r.body, "response").childText("expnum")?.trim()?.toIntOrNull() } catch (e: OpcException) { null }
+        exposures?.let { listener.onCompositeExposures(it) }
         awaitBulbProcessed(stoppedAt, exposureMs = stoppedAt - bulbStartedAt)
         showRecView()
+    }
+
+    private fun runCompReference() {
+        setPhase(Phase.COMP_REFERENCE)
+        receiver?.watchdogPaused = true          // the stream pauses for the reference image
+        val failure = startTake(upperLimit = null, exposureMin = COMP_TIME_LIMIT_MIN)
+        receiver?.watchdogPaused = false
+        if (failure != null) {
+            listener.onWarning("Live Composite reference not taken: $failure")
+            restartLiveView()
+            return
+        }
+        setPhase(Phase.COMP_READY)               // Live View as usual; the camera holds the reference
+    }
+
+    private fun runStartComposite() {
+        setPhase(Phase.BULB)
+        receiver?.watchdogPaused = true          // one update per composited exposure
+        mediaWriting = false
+        writingSeen = false
+        bulbStartedAt = System.currentTimeMillis()
+        val failure = startTake(upperLimit = null, exposureMin = COMP_TIME_LIMIT_MIN)
+        if (failure != null) {
+            listener.onWarning("Live Composite not started: $failure")
+            retried(OpcRequests.STOP_TAKE, STOP_TAKE_TIMEOUT_MS)
+            restartLiveView()
+        }
+        // Otherwise compositing until stopBulb (third press).
+    }
+
+    private fun runAbortComposite(speed: String) {
+        try {
+            postPropRetried(SHUT_SPEED, speed)
+            postPropRetried(SHUT_SPEED, LIVE_COMP)
+        } catch (e: CameraUnreachableException) {
+            throw e
+        } catch (e: OpcException) {
+            OpcLog.e("Live Composite abort failed: ${e.message}; restarting Live View")
+            restartLiveView()
+            return
+        }
+        try {
+            props = parseDescList(xml(retried(OpcRequests.DESCLIST), "desclist"))
+            listener.onDescList(props, includeTakeMode = true)
+        } catch (e: CameraUnreachableException) {
+            throw e
+        } catch (e: OpcException) {
+            OpcLog.w("desclist after the Live Composite abort failed: ${e.message}")
+        }
+        setPhase(Phase.LIVE)
     }
 
     /**
@@ -557,6 +646,8 @@ class LiveViewSession(
     /** When frames came back after a silence of [BULB_SILENCE_MS]. */
     @Volatile private var silenceEndedAt = 0L
     private var bulbStartedAt = 0L
+    /** Live Composite: the speed that cancels a held reference when the session ends in COMP_READY. */
+    @Volatile private var compAbortSpeed = "livebulb"
 
     /** A zoom move was sent and its "off" not yet (command thread only). */
     private var zoomMoving = false
@@ -799,6 +890,10 @@ class LiveViewSession(
             when (before) {
                 Phase.RECORDING -> attempt("stopmovietake") { retried(OpcRequests.STOP_MOVIE, STOP_MOVIE_TIMEOUT_MS) }
                 Phase.BURST, Phase.BULB -> attempt("stoptake") { retried(OpcRequests.STOP_TAKE, STOP_TAKE_TIMEOUT_MS) }
+                Phase.COMP_READY -> attempt("Live Composite abort") {   // drop the reference, stay on livecomp
+                    postPropRetried(SHUT_SPEED, compAbortSpeed)
+                    postPropRetried(SHUT_SPEED, LIVE_COMP)
+                }
                 else -> {}
             }
             attempt("stopliveview") { retried(OpcRequests.STOP_LIVEVIEW) }
@@ -828,6 +923,14 @@ class LiveViewSession(
         const val SET_PROP_RETRIES = 1
         const val MOVIE_TAKEMODE = "movie"
         const val DRIVE_MODE = "drivemode"
+        const val SHUT_SPEED = "shutspeedvalue"
+        const val LIVE_COMP = "livecomp"
+        /** Live Composite: starttake&exposuremin, minutes (as OI.Share: the camera's 3 h limit, not bulbtimelimit). */
+        const val COMP_TIME_LIMIT_MIN = "180"
+        /** Phases in which a widget can be set: COMP_READY only for what keeps the reference (the controller decides). */
+        val PROP_PHASES = setOf(Phase.LIVE, Phase.COMP_READY)
+        /** Phases in which tap-to-focus works. */
+        val AF_PHASES = setOf(Phase.LIVE, Phase.COMP_READY)
         /** desclist: the camera's bulb time limit in minutes, sent as starttake&exposuremin. */
         const val BULB_TIME_LIMIT = "bulbtimelimit"
         /** Bulb processing may take the exposure time again (noise reduction) plus this. */

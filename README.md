@@ -306,7 +306,9 @@ over the frame:
   does the same; while compositing it sends `stoptake`.
 - **Limits:** the app stops by itself one second before 180 minutes. No
   self-timer, no tap-to-shot; the touch-AF button is enabled only when ready
-  (in Idle it is off, and a point set before is released; while the reference
+  (in Idle it is off, and a point set before is released; after a composite only
+  once Live View runs again, as OI.Share: with the preview shown the camera answers
+  `releaseafframe` with HTTP 520; while the reference
   is taken and while compositing it is disabled). The idle message also shows
   when Live View starts with the camera already on `livecomp`, and after each
   composite.

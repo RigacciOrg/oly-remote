@@ -513,8 +513,24 @@ class OlympusCameraController(
             liveCompStage = stage
             // Idle: no touch AF (a point set before is released). Not on the way to
             // REFERENCE/COMPOSITING: the point set when ready is kept for the shot.
-            if (stage == LiveCompStage.IDLE) applyTouchRules()
+            if (stage == LiveCompStage.IDLE) {
+                if (phase == LiveViewSession.Phase.LIVE) applyTouchRules()
+                else if (afByTapEnabled) {
+                    // After a composite (preview, resuming): off now, so the point is not
+                    // assigned again; releaseafframe only once Live View runs again, as
+                    // OI.Share (sent with the preview shown the camera answers HTTP 520).
+                    afByTapEnabled = false
+                    releaseAfWhenLive = afAssigned
+                    main.removeCallbacks(clearFailedAf)
+                    afFrame = null
+                    updateZoomEnabled()
+                }
+            }
             updateControls()
+        }
+        if (releaseAfWhenLive && phase == LiveViewSession.Phase.LIVE) {
+            releaseAfWhenLive = false
+            releaseAf(always = true)
         }
         // The camera's own messages over the frame; none while compositing.
         val text = when {
@@ -527,6 +543,8 @@ class OlympusCameraController(
         else if (compText != null && statusText == compText) statusText = null   // only our own message
         compText = text
     }
+    /** Touch AF was turned off at the end of a composite: release the point once in Live View. */
+    private var releaseAfWhenLive = false
     /** The Live Composite message [statusText] holds, if any. */
     private var compText: String? = null
     /** desclist shutspeedvalue, for [updateLiveComp] before the widgets exist. */
